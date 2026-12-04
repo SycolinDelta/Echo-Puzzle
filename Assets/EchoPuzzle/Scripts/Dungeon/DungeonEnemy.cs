@@ -136,6 +136,15 @@ namespace EchoPuzzle.Dungeon
         /// </summary>
         [System.NonSerialized] public bool holdPosition;
 
+        /// <summary>
+        /// ★ 视线检测恒为"通畅"（true = 永远看得见）。
+        ///
+        /// 由 DungeonBoss 在三阶段开启：boss 一旦游走就只能走
+        /// EvaluateSightAndAct 的 A 分支（挑射击位 / 绕着玩家换点），
+        /// 不会再走 B 分支一路贴到玩家身上。
+        /// </summary>
+        [System.NonSerialized] public bool forceLineOfSight;
+
         // ---------------------------------------------------------------- 视线
 
         [Header("视线")]
@@ -402,8 +411,7 @@ namespace EchoPuzzle.Dungeon
                 m_PlayerPos = m_Monster.DungeonLastPlayerPos;
         }
 
-        /// <summary>
-        /// 刷新玩家坐标快照 (x0, y0, z0)。
+        /// <summary>刷新玩家坐标快照 (x0, y0, z0)。
         ///
         /// ★ 只在“0->1 那一刻”和“每次停顿结束”调用，
         ///   移动过程中、开火过程中都**不调用** —— 它就是这一轮的判定基准。
@@ -416,6 +424,13 @@ namespace EchoPuzzle.Dungeon
                 m_Snapshot = m_Monster.Player.transform.position;
             else
                 m_Snapshot = m_Monster.DungeonLastPlayerPos;
+        }
+
+        /// <summary>立刻刷新一次玩家实时坐标与判定快照（外部在切换移动状态时调）。</summary>
+        public void RefreshSnapshotNow()
+        {
+            UpdatePlayerPos();
+            RefreshSnapshot();
         }
 
         /// <summary>
@@ -510,6 +525,13 @@ namespace EchoPuzzle.Dungeon
 
             const int tries = 16;
 
+            // ★ 按这只怪自己的 NavMesh 采样（boss 走 1.6 那张，普通怪走 0.53 那张）
+            NavMeshQueryFilter filter = new NavMeshQueryFilter
+            {
+                agentTypeID = m_Monster != null ? m_Monster.NavAgentTypeID : 0,
+                areaMask    = NavMesh.AllAreas,
+            };
+
             for (int i = 0; i < tries; i++)
             {
                 float ang = Random.Range(0f, Mathf.PI * 2f);
@@ -517,7 +539,7 @@ namespace EchoPuzzle.Dungeon
 
                 Vector3 want = self + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * r;
 
-                if (!NavMesh.SamplePosition(want, out NavMeshHit hit, 2f, NavMesh.AllAreas))
+                if (!NavMesh.SamplePosition(want, out NavMeshHit hit, 2f, filter))
                     continue;
 
                 Vector2 flatHit = new Vector2(hit.position.x, hit.position.z);
@@ -531,7 +553,9 @@ namespace EchoPuzzle.Dungeon
                 // 候选点“眼睛”高度 = NavMesh 地面 + 怪物悬浮高度
                 Vector3 eye = hit.position + Vector3.up * m_Monster.floatHeight;
 
-                if (!HasClearShot(eye, aim)) continue;
+                // ★ forceLineOfSight：视线一律按“通畅”算，这里也不再筛掉候选点，
+                //   否则 boss 会因为柱子挡视线挑不到点、退回 B 分支。
+                if (!forceLineOfSight && !HasClearShot(eye, aim)) continue;
 
                 spot = hit.position;
                 return true;
@@ -737,6 +761,41 @@ namespace EchoPuzzle.Dungeon
             else                 FireVolley();
         }
 
+        /// <summary>
+        /// 把下一次开火往后推很久（秒）。
+        ///
+        /// ★ 给 BossMandala 用：boss 的攻击全部由 DungeonBoss 驱动，
+        ///   这里那套「冷却到点 -> 蓄力 -> 触发技能」必须彻底关掉，
+        ///   否则 boss 刷出来第一帧就会白送一次普通怪的弹幕扫射。
+        /// </summary>
+        public void DelayFire(float seconds)
+        {
+            m_NextFireTime = Time.time + Mathf.Max(0f, seconds);
+            m_WindupLeft   = 0f;
+        }
+
+        /// <summary>
+        /// 刷出时就"已知玩家"：直接把 DungeonPlayerFound 置 1，并同步实时坐标与判定快照。
+        ///
+        /// ★ 需求："地牢模式的所有怪物（包括普通怪和 boss）都要在一刷新时就已经获得玩家坐标。"
+        ///   原来 Found 只能靠玩家脚步光带扫到 / 玩家开火才置 1，
+        ///   在那之前怪物的 m_PlayerPos、m_Snapshot 都是零向量 ——
+        ///   PatrolTick 的视线检测和 GetAimPoint 会拿 (0,0,0) 去算，
+        ///   boss 这种靠技能瞄准的尤其明显（朝地图原点打）。
+        /// </summary>
+        public void NoticePlayerNow()
+        {
+            DungeonPlayerFound = 1;
+
+            PlayerController pc = m_Monster != null ? m_Monster.Player : null;
+            if (pc == null) pc = FindObjectOfType<PlayerController>();
+
+            if (pc == null) return;
+
+            m_PlayerPos = pc.transform.position;
+            m_Snapshot  = m_PlayerPos;
+        }
+
         /// <summary>开火蓄力剩余时间（秒）。</summary>
         private float m_WindupLeft;
 
@@ -834,6 +893,12 @@ namespace EchoPuzzle.Dungeon
         /// <summary>现在能不能直接看见玩家**快照点**。</summary>
         private bool CheckLineOfSight()
         {
+            // ★ 强制"看得见"（三阶段游走的 boss 用）：
+            //   恒为 true 之后 EvaluateSightAndAct 永远走 A 分支——
+            //   在 wanderRadius 环上挑射击位、绕着玩家换点，
+            //   不会走 B 分支贴到玩家脸上。
+            if (forceLineOfSight) return true;
+
             Vector3 to = m_Snapshot + Vector3.up * playerAimHeight;
             return HasClearShot(transform.position, to);
         }

@@ -57,6 +57,21 @@ namespace EchoPuzzle
         private static NavMeshDataInstance m_Instance;
         private static bool               m_Tried;
 
+        // ---- boss 专用 NavMesh（独立 agent type）----
+        //
+        // ★ 普通怪和 boss 必须**分开烘焙**：
+        //     普通怪碰撞半径 0.51 -> 0.53 的烘焙刚好贴墙；
+        //     boss  碰撞半径 1.51 -> 必须 1.6 的烘焙才不会卡墙。
+        //   但全局拉到 1.6 会把所有 3.2m 以内的缝隙对普通怪一起封死，
+        //   所以这里建第二张 NavMesh（另一个 agentTypeID），两张并存、各走各的。
+        private static NavMeshBuildSettings m_BossSettings;
+        private static bool                 m_BossSettingsReady;
+        private static NavMeshData          m_BossData;
+        private static NavMeshDataInstance  m_BossInstance;
+
+        /// <summary>boss 专用 NavMesh 的 agentTypeID。0 = 没建出来（退回默认网）。</summary>
+        public static int BossAgentTypeID { get; private set; }
+
         /// <summary>
         /// 强制重新烘焙（清掉旧 NavMesh 再建）。
         ///
@@ -70,10 +85,16 @@ namespace EchoPuzzle
         {
             // 先移除旧的
             if (m_Instance.valid) m_Instance.Remove();
+            if (m_BossInstance.valid) m_BossInstance.Remove();
 
-            m_Data    = null;
+            m_Data     = null;
             m_Instance = default;
-            m_Tried   = false;
+
+            m_BossData     = null;
+            m_BossInstance = default;
+            BossAgentTypeID = 0;
+
+            m_Tried = false;
 
             Ensure();
         }
@@ -193,12 +214,11 @@ namespace EchoPuzzle
             //     怪物走到那里就被墙顶住 —— 想走却走不动，永远卡住。
             //
             //   当前配置：
-            //     碰撞半径 = bodyRadius 0.5 + skinWidth 0.01 = 0.51
+            //     普通怪碰撞半径 = bodyRadius 0.5 + skinWidth 0.01 = 0.51
             //     agentRadius = 0.53  -> 余量 0.02m
             //
-            //   ★ 余量只有 0.02m 是偏薄的（NavMesh 是体素化烘焙，
-            //     栅格误差可能吃掉一部分）。如果实测仍偶尔贴墙卡住，
-            //     把这里调到 0.55 ~ 0.60 会稳很多。
+            //   ★ boss（bodyRadius 1.5）用另一张半径 1.6 的 NavMesh，
+            //     见下面的 BuildBossNavMesh —— 这里只管普通怪。
             settings.agentRadius = 0.53f;
 
             // 头部空间。怪物悬浮 2m，层高足够即可
@@ -240,6 +260,58 @@ namespace EchoPuzzle
             }
 
             m_Instance = NavMesh.AddNavMeshData(m_Data);
+
+            BuildBossNavMesh(sources, bounds);
+        }
+
+        /// <summary>
+        /// 第二张 NavMesh：**boss 专用**，agentRadius 1.6，独立 agentTypeID。
+        ///
+        /// ★ 和普通怪那张（0.53）同时存在于同一个场景里，
+        ///   谁的 NavMeshAgent 用哪个 agentTypeID 就走哪张。
+        /// </summary>
+        private static void BuildBossNavMesh(List<NavMeshBuildSource> sources, Bounds bounds)
+        {
+            try
+            {
+                // ★ settings 只创建一次：agentTypeID 是全局的，
+                //   每层重建都 CreateSettings 只会不断堆积新的 agent 类型。
+                if (!m_BossSettingsReady)
+                {
+                    m_BossSettings      = NavMesh.CreateSettings();
+                    m_BossSettingsReady = true;
+                }
+
+                NavMeshBuildSettings s = m_BossSettings;
+
+                s.agentRadius = 1.6f;           // boss 碰撞半径 1.51 + 余量
+                s.agentHeight = 1f;
+                s.agentSlope  = 85f;
+                s.agentClimb  = 0.4f;
+
+                s.overrideVoxelSize = true;
+                s.voxelSize         = 0.1f;
+                s.minRegionArea     = 0.1f;
+
+                m_BossData = NavMeshBuilder.BuildNavMeshData(s, sources, bounds,
+                                                             Vector3.zero, Quaternion.identity);
+                if (m_BossData == null)
+                {
+                    BossAgentTypeID = 0;
+                    Debug.LogWarning("[EchoPuzzle] boss NavMesh 烘焙失败，boss 退回默认网（可能会贴墙）。");
+                    return;
+                }
+
+                m_BossInstance  = NavMesh.AddNavMeshData(m_BossData);
+                BossAgentTypeID = s.agentTypeID;
+
+                Debug.Log($"[EchoPuzzle] boss NavMesh 就绪：agentTypeID = {BossAgentTypeID}，半径 1.6");
+            }
+            catch (System.Exception e)
+            {
+                BossAgentTypeID = 0;
+                Debug.LogWarning("[EchoPuzzle] boss NavMesh 烘焙异常，boss 退回默认网。\n" + e);
+            }
         }
     }
 }

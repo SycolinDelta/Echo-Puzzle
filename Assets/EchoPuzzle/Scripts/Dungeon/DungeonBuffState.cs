@@ -835,11 +835,29 @@ namespace EchoPuzzle.Dungeon
 
         // ------------------------------------------------------------------ 层数缩放
 
-        public const float StageScalePerFloor = 1.25f;
+        // ★★ 三条独立的层数增长曲线（第 1 层都是 ×1.0）★★
+        //
+        //   需求："回蓝增长改为每层 ×1.2；手刀伤害增长改为每层 ×1.1。"
+        //          （怪物血量仍是 ×1.25）
+        //
+        //   · StageScale     —— 怪物血量（以及所有"按怪物血量比例"算的东西，
+        //                       比如血条蹦迪的附加伤害），每层 ×1.25
+        //   · ManaStageScale —— 击杀回蓝 / boss 阶段与击杀回蓝，每层 ×1.2
+        //   · HandBladeScale —— 手刀伤害，每层 ×1.1
+        //
+        //   ★ 三者必须分开：以前只有一个 1.25，改一个数就会把血量、回蓝、手刀一起拽走。
 
-        public static float StageScale => s_StageScale;
+        public const float StageScalePerFloor     = 1.25f;
+        public const float ManaScalePerFloor      = 1.2f;
+        public const float HandBladeScalePerFloor = 1.1f;
 
-        private static float s_StageScale = 1f;
+        public static float StageScale     => s_StageScale;
+        public static float ManaStageScale => s_ManaStageScale;
+        public static float HandBladeScale => s_HandBladeScale;
+
+        private static float s_StageScale     = 1f;
+        private static float s_ManaStageScale = 1f;
+        private static float s_HandBladeScale = 1f;
         private static int   s_StageIndex = 1;
 
         public static int StageIndex => s_StageIndex;
@@ -851,10 +869,20 @@ namespace EchoPuzzle.Dungeon
 
             s_StageIndex = Mathf.Max(1, stageIndex);
 
-            float s = 1f;
-            for (int i = 1; i < s_StageIndex; i++) s *= StageScalePerFloor;
+            float hp = 1f;
+            float mana = 1f;
+            float blade = 1f;
 
-            s_StageScale = Round3(s);
+            for (int i = 1; i < s_StageIndex; i++)
+            {
+                hp    *= StageScalePerFloor;
+                mana  *= ManaScalePerFloor;
+                blade *= HandBladeScalePerFloor;
+            }
+
+            s_StageScale     = Round3(hp);
+            s_ManaStageScale = Round3(mana);
+            s_HandBladeScale = Round3(blade);
 
             DungeonBuffState inst = Instance;
             if (inst == null) return;

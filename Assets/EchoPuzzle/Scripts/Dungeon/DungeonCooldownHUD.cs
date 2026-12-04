@@ -123,14 +123,29 @@ namespace EchoPuzzle.Dungeon
             float shoutX = w - marginRight - size.x;
             float dodgeX = shoutX - slotGap - size.x;
 
-            // ★★ 闪避改成充能制：填充高度 = 能量比例 ★★
-            DrawChargeSlot(new Rect(dodgeX, baseY, size.x, size.y),
-                           "闪避", "Alt",
-                           m_Player.DodgeEnergy01,
-                           m_Player.DodgeEnergy,
-                           m_Player.DodgeEnergyMax,
-                           m_Player.DodgeReady,
-                           m_Player.IsDodging);
+            // ★★ 左 Alt 技能格：血条蹦迪（充能 0 ~ 生命上限-1）或原来的闪避（充能秒数）★★
+            var dance = DungeonHealthDanceSkill.Instance;
+
+            if (dance != null && DungeonHealthDanceSkill.IsSelected)
+            {
+                DrawChargeSlot(new Rect(dodgeX, baseY, size.x, size.y),
+                               "血条蹦迪", "Alt",
+                               dance.Charges / (float)Mathf.Max(1, dance.MaxCharges),
+                               dance.Charges, dance.MaxCharges,
+                               dance.Charges > 0,
+                               false,
+                               "0");
+            }
+            else
+            {
+                DrawChargeSlot(new Rect(dodgeX, baseY, size.x, size.y),
+                               "闪避", "Alt",
+                               m_Player.DodgeEnergy01,
+                               m_Player.DodgeEnergy,
+                               m_Player.DodgeEnergyMax,
+                               m_Player.DodgeReady,
+                               m_Player.IsDodging);
+            }
 
             DrawSlot(new Rect(shoutX, baseY, size.x, size.y),
                      "声波", "空格",
@@ -151,7 +166,7 @@ namespace EchoPuzzle.Dungeon
         /// </summary>
         private void DrawChargeSlot(Rect r, string name, string key,
                                     float ratio01, float energy, float energyMax,
-                                    bool ready, bool active)
+                                    bool ready, bool active, string valueFormat = "0.0")
         {
             Color prev = GUI.color;
 
@@ -191,8 +206,8 @@ namespace EchoPuzzle.Dungeon
             // ---- 按键提示（底部）----
             GUI.Label(new Rect(r.x, r.yMax - 22f, r.width, 18f), key, m_NameStyle);
 
-            // ---- 中间：能量秒数 ----
-            string value = ready ? energy.ToString("0.0") : "不足";
+            // ---- 中间：能量数字（闪避 = 秒 / 一位小数；充能 = 整数）----
+            string value = ready ? energy.ToString(valueFormat) : "不足";
             GUI.Label(new Rect(r.x, r.y + r.height * 0.5f - 16f, r.width, 32f), value, m_ValueStyle);
         }
 

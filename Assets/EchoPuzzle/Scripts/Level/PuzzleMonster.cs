@@ -183,6 +183,12 @@ namespace EchoPuzzle
         [Tooltip("每隔多久发一次（秒）。填 0 = 不自动发")]
         [Min(0f)] public float dungeonEmitInterval = 0.45f;
 
+        [Tooltip("地牢模式：true = 不管有没有发现玩家都持续发光。\n" +
+                 "★ 站桩 boss 必须打开：它永远不移动，一旦和玩家互相看不见，\n" +
+                 "  原来的条件是「发现玩家 / 想移动」才发光，光带就会淡掉，\n" +
+                 "  看起来像 boss 和它的特效凭空消失又出现。")]
+        public bool dungeonEmitAlways;
+
         [Tooltip("每次发几根")]
         [Min(1)] public int dungeonRaysPerBurst = 6;
 
@@ -519,8 +525,8 @@ namespace EchoPuzzle
                 //   导航到"物理上挤不进去"的位置。
                 //
                 //   当前配置：bodyRadius 0.5 + skinWidth 0.01 = 0.51
-                //             agentRadius = 0.53（见 NavMeshRuntimeBaker）
-                //             -> 余量 0.02m
+                //             agentRadius = 1.6（见 NavMeshRuntimeBaker）
+                //             -> 普通怪余量 1.09m，boss（bodyRadius 1.5）余量 0.09m
                 //
                 //   ★ skinWidth 不要取 0：Unity 明确说明 0 会导致抖动与穿模，
                 //     它同时也是"判断是否已接触"的缓冲区。0.01 已经足够薄。
@@ -725,7 +731,20 @@ namespace EchoPuzzle
             //   需求：怪物彼此不碰撞，可以完全重叠。
             m_Agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
 
-            m_Agent.enabled          = true;
+            // ★ 先关掉再配 agentTypeID 再打开：
+            //   AddComponent 那一刻 agent 已经按默认 agentTypeID 0 注册过一次
+            //   （boss 球心在 y = 4，会当场报 "not close enough to the NavMesh"），
+            //   之后单改 agentTypeID 不保证重新注册。关掉 -> 配好 -> 打开，
+            //   走的是"全新注册"这条路。
+            //
+            //   boss 用半径 1.6 的那张网（NavMeshRuntimeBaker.BossAgentTypeID），
+            //   普通怪保持默认 0（半径 0.53 那张）。
+            m_Agent.enabled = false;
+
+            if (dungeonNavAgentTypeID != 0)
+                m_Agent.agentTypeID = dungeonNavAgentTypeID;
+
+            m_Agent.enabled = true;
 
             m_NavOK = m_Agent.isOnNavMesh;
 
@@ -742,12 +761,26 @@ namespace EchoPuzzle
         {
             if (m_Agent == null || !m_Agent.isActiveAndEnabled) return;
 
-            if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 8f, NavMesh.AllAreas))
+            // ★ 按这颗 agent 自己的 agentTypeID 去采样：
+            //   boss 走的是半径 1.6 那张网，用默认网采样会把它吸到"boss 挤不进去"的点。
+            NavMeshQueryFilter filter = new NavMeshQueryFilter
+            {
+                agentTypeID = m_Agent.agentTypeID,
+                areaMask    = NavMesh.AllAreas,
+            };
+
+            if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 8f, filter))
             {
                 // updatePosition = false，所以要自己把 transform 挪过去
                 transform.position = new Vector3(hit.position.x,
                                                  transform.position.y,
                                                  hit.position.z);
+
+                // ★ 半托管下 agent 有自己的内部位置：把它也按到网面上。
+                //   boss 球心离地 4 米，只挪 transform 的话 agent 会判定
+                //   "离 NavMesh 太远"，注册失败、SetDestination 全部无效。
+                m_Agent.nextPosition = new Vector3(hit.position.x, hit.position.y, hit.position.z);
+
                 m_NavOK = true;
             }
             else
@@ -1361,6 +1394,18 @@ namespace EchoPuzzle
         /// ★ 已经死了再打也无效。
         /// ★★ 伤害 / 血量都是 float，保留三位小数 ★★
         /// </summary>
+        /// <summary>当前能否真正吃到伤害（刷出停顿期间无敌）。</summary>
+        public bool DungeonIsDamageable
+        {
+            get
+            {
+                if (DungeonIsDead) return false;
+
+                if (m_DungeonEnemy == null) m_DungeonEnemy = GetComponent<Dungeon.DungeonEnemy>();
+                return m_DungeonEnemy == null || !m_DungeonEnemy.IsSpawnInvulnerable;
+            }
+        }
+
         public void DungeonTakeDamage(float amount)
         {
             if (!GameUI.IsDungeonMode) return;
@@ -1377,9 +1422,15 @@ namespace EchoPuzzle
             if (m_DungeonEnemy == null) m_DungeonEnemy = GetComponent<Dungeon.DungeonEnemy>();
             if (m_DungeonEnemy != null && m_DungeonEnemy.IsSpawnInvulnerable) return;
 
+            float before = DungeonHealth;
+
             DungeonHealth = Round3(Mathf.Max(0f, DungeonHealth - amount));
 
             DungeonHealthChanged?.Invoke(DungeonHealth, DungeonMaxHealth);
+
+            // ★ 血条蹦迪：按真实掉血量攒充能（overkill 的部分不算）
+            var dance = Dungeon.DungeonHealthDanceSkill.Instance;
+            if (dance != null) dance.NotifyDamageDealt(before - DungeonHealth);
 
             if (DungeonHealth <= 0f) DungeonDie();
         }
@@ -1422,6 +1473,23 @@ namespace EchoPuzzle
             //   不管是子弹打死的、手刀砍死的，还是以后的其它伤害，都算一次击杀。
             if (Dungeon.DungeonCurrency.Instance != null)
                 Dungeon.DungeonCurrency.Instance.OnMonsterKilled();
+
+            // ★★ 击杀回蓝：同样放在这个唯一出口 ★★
+            //
+            //   需求："怪物的所有死亡都是玩家造成的，玩家应当在任何怪物死亡时都获得回蓝。"
+            //
+            //   ★ 以前回蓝写在子弹的命中分支里（只有子弹的致命一击才算），
+            //     手刀砍死、血条蹦迪炸死都不给 —— 明明都是玩家打的。
+            //   ✔ 现在统一在这里结算，任何死亡路径都不会再漏。
+            //   ★ 数值取 DungeonWeapon.EffectiveKillMana（含 buff 与每层 ×1.2）。
+            //   ★ boss 的专属击杀回蓝在 DungeonBoss.GrantKillRewards 里"补差价"，
+            //     保证 boss 的总回蓝仍然是 manaReward × 层缩放。
+            Dungeon.DungeonWeapon weapon = Dungeon.DungeonWeapon.Instance;
+            if (weapon != null && Dungeon.DungeonMana.Instance != null)
+            {
+                float manaBack = weapon.EffectiveKillMana;
+                if (manaBack > 0f) Dungeon.DungeonMana.Instance.Restore(manaBack);
+            }
 
 
             // ★★ 死亡表现和探秘模式一致 ★★
@@ -1485,6 +1553,27 @@ namespace EchoPuzzle
         /// 由 MonsterWaveManager.SpawnBoss 置位，普通怪 / 探秘模式恒为 false。
         /// </summary>
         [System.NonSerialized] public bool dungeonHoldPosition;
+
+        /// <summary>
+        /// ★ 竖直锁死：true = 允许水平移动，但**不做重力 / 悬浮**，y 永远停在出场高度。
+        ///
+        /// 三阶段开始游走的 boss 用：dungeonHoldPosition 解除（让它能水平走），
+        /// 但 boss 球心必须一直悬在 y = 4，所以再把竖直一并钉死。
+        /// </summary>
+        [System.NonSerialized] public bool dungeonPinHeight;
+
+        /// <summary>
+        /// ★ 地牢里这只怪用哪张 NavMesh（agentTypeID）。
+        ///   0 = 默认网（半径 0.53，普通怪）；
+        ///   NavMeshRuntimeBaker.BossAgentTypeID = boss 专用网（半径 1.6）。
+        ///
+        /// 由 MonsterWaveManager.SpawnBoss 在刷出时写入，
+        /// EnsureAgent 创建 agent 时应用（agent 是 Start 里才建的，所以只能先记着）。
+        /// </summary>
+        [System.NonSerialized] public int dungeonNavAgentTypeID;
+
+        /// <summary>这只怪当前 navmesh agent 使用的 agentTypeID（没有 agent 时返回待应用值）。</summary>
+        public int NavAgentTypeID => m_Agent != null ? m_Agent.agentTypeID : dungeonNavAgentTypeID;
 
         /// <summary>
         /// 【地牢模式】玩家子弹打这只怪时，受击圆柱的高度（米）。0 = 用子弹自带的默认高度。
@@ -1721,7 +1810,11 @@ namespace EchoPuzzle
             //   ★ 地牢模式**没有受惊状态**，所以不跑 emitIntervalFrightened 那个分支。
             bool dungeonFound = m_DungeonEnemy != null && m_DungeonEnemy.DungeonPlayerFound == 1;
 
-            bool shouldEmit = dungeonFound || m_WantMove || MovingOrGrace || InAngerActivity;
+            bool shouldEmit = dungeonEmitAlways
+                             || dungeonFound
+                             || m_WantMove
+                             || MovingOrGrace
+                             || InAngerActivity;
 
             // ★ 间隔走分发：地牢模式读 dungeonEmitInterval，
             //   和探秘模式的 emitInterval 完全分开
@@ -2989,7 +3082,9 @@ namespace EchoPuzzle
             }
 
             // ---- 垂直：重力 + 悬浮高度 ----
-            float vertical = ApplyGravityAndHover();
+            //   ★ dungeonPinHeight：竖直锁死（三阶段游走的 boss），只走水平，
+            //     y 保持在出场时的高度，绝不往下掉。
+            float vertical = dungeonPinHeight ? 0f : ApplyGravityAndHover();
 
             Vector3 move = horizontal + Vector3.up * (vertical * Time.deltaTime);
 

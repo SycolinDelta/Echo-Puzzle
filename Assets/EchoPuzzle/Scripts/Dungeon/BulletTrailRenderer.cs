@@ -116,6 +116,9 @@ namespace EchoPuzzle.Dungeon
         /// <summary>和声波一致的"墙"层掩码。</summary>
         private static readonly LayerMask WallMask = ~((1 << 2) | (1 << 4) | (1 << 5));
 
+        /// <summary>普通子弹打墙时那个小光圈的半径（米）。</summary>
+        private const float WallSparkRadius = 0.5f;
+
         private Camera m_Cam;
 
         // ---------------------------------------------------------------- 生命周期
@@ -275,6 +278,13 @@ namespace EchoPuzzle.Dungeon
                 {
                     BulletBlastRenderer.Spawn(wallPoint, s.aoeRadius, s.color);
                     ApplyAoeDamage(null, wallPoint, s);
+                }
+                else
+                {
+                    // ★ 普通子弹（没有爆炸弹头）打墙 / 怪物墙：只给一个小光圈做反馈，
+                    //   半径固定 WallSparkRadius，不结算任何范围伤害。
+                    //   ★ 打怪物不铺这个圈 —— 那边走的是血花光带。
+                    BulletBlastRenderer.Spawn(wallPoint, WallSparkRadius, s.color);
                 }
 
                 // ★ 跳弹（第十周任务 6）：还有反弹次数就从撞点朝反射方向再飞一段
@@ -460,7 +470,6 @@ namespace EchoPuzzle.Dungeon
 
             hitT = best;
 
-            bool wasDead = bestMon.DungeonIsDead;
             bestMon.DungeonTakeDamage(s.damage);
 
             // ★★ 溅血光带：在命中点炸一次小型光带（不会被怪物捕捉）★★
@@ -475,17 +484,22 @@ namespace EchoPuzzle.Dungeon
             // ★ 范围伤害（第十周任务 4）：命中点周围的其它怪物也吃伤害
             //
             //   ★ 有爆炸弹头时额外铺一个和爆炸范围一样大的圆形（纯视觉）。
+            var hitTargets = new List<PuzzleMonster> { bestMon };
+
             if (s.aoeRadius > 0.01f)
             {
                 BulletBlastRenderer.Spawn(hitPoint, s.aoeRadius, s.color);
-                ApplyAoeDamage(bestMon, hitPoint, s);
+                List<PuzzleMonster> splashed = ApplyAoeDamage(bestMon, hitPoint, s);
+                if (splashed != null) hitTargets.AddRange(splashed);
             }
 
-            // 这一发把它打死了 -> 回蓝
-            if (!wasDead && bestMon.DungeonIsDead && s.manaRestore > 0)
-            {
-                if (DungeonMana.Instance != null) DungeonMana.Instance.Restore(s.manaRestore);
-            }
+            // 血条蹦迪：整次命中只掷一次骰子（内置 CD 也在这里判定）
+            var dance = DungeonHealthDanceSkill.Instance;
+            if (dance != null) dance.OnPlayerAttack(hitTargets);
+
+            // ★ 击杀回蓝不在这里发：PuzzleMonster.DungeonDie() 是所有死亡路径的
+            //   唯一出口，统一在那里结算（子弹 / 手刀 / 蹦迪 / 毒圈一视同仁）。
+            //   这里以前只在"这一发把它打死了"时补，手刀和蹦迪打死就漏了。
 
             // ★ 穿甲弹（第十周任务 6）：还有穿透次数就记下这只、继续飞
             if (s.pierceLeft > 0)
@@ -520,13 +534,15 @@ namespace EchoPuzzle.Dungeon
         /// ★ 主目标已经在外面按全额伤害处理过了，这里排除它，避免一枪打两次。
         /// ★ 溅射伤害取主伤害的 80%（代码里是 s.damage * 0.8f）—— 全额的话"爆炸弹头"会直接取代单体输出。
         /// </summary>
-        private static void ApplyAoeDamage(PuzzleMonster primary, Vector3 center, Shot s)
+        private static List<PuzzleMonster> ApplyAoeDamage(PuzzleMonster primary, Vector3 center, Shot s)
         {
             RefreshMonsters();
-            if (s_Monsters == null) return;
+            if (s_Monsters == null) return null;
 
             float r2  = s.aoeRadius * s.aoeRadius;
             float dmg = s.damage * 0.8f;
+
+            List<PuzzleMonster> damaged = new List<PuzzleMonster>();
 
             for (int i = 0; i < s_Monsters.Length; i++)
             {
@@ -551,7 +567,11 @@ namespace EchoPuzzle.Dungeon
                 //   ★ 位置用怪物身上的随机点，而不是爆炸中心 ——
                 //     看起来才像是"这只怪被炸到了"。
                 BloodSplashSonar.Emit(RandomPointOnMonster(mon), s.dir);
+
+                damaged.Add(mon);
             }
+
+            return damaged;
         }
 
         /// <summary>

@@ -58,6 +58,23 @@ namespace EchoPuzzle
         [Tooltip("加速度，越大起步越干脆")]
         public float accel      = 16f;
 
+        // ★ 地牢模式单独一套走路 / 冲刺速度与加速度（探秘模式不受影响）。
+        //   默认值和上面一样，所以不改就等于没有区别。
+        [Header("地牢模式移动参数")]
+        [Tooltip("地牢模式的走路速度（米/秒）。探秘模式仍用上面的 走路速度")]
+        public float dungeonWalkSpeed = 3.4f;
+        [Tooltip("地牢模式的冲刺速度（米/秒）。探秘模式仍用上面的 冲刺速度")]
+        public float dungeonRunSpeed  = 6.2f;
+        [Tooltip("地牢模式的加速度（米/秒²），越大起步 / 停步越干脆。探秘模式仍用上面的 加速度")]
+        public float dungeonAccel     = 16f;
+
+        [Header("地牢模式强制移速")]
+        [Tooltip("打开后：地牢模式里怪物潮期间只能用走路速度，非战斗时强制冲刺速度（忽略 Shift）")]
+        public bool dungeonForceWaveWalkSpeed = true;
+
+        /// <summary>当前模式该用的加速度。</summary>
+        private float AccelNow => GameUI.IsDungeonMode ? dungeonAccel : accel;
+
         /// <summary>
         /// 转身的角加速度（Slerp 系数 / 秒）。
         ///
@@ -104,6 +121,13 @@ namespace EchoPuzzle
                  "让起步就有反馈，不必等走满一整个 stride。走 / 跑 / 潜行共用这个值。\n" +
                  "第一声之后恢复按各自 stride 的常规节奏。")]
         [Min(0.05f)] public float firstStepDistance = 0.5f;
+
+        // ★ 地牢模式单独一套脚步间距（探秘模式不受影响）。
+        [Header("地牢模式脚步节奏（走过多少米踏一步）")]
+        [Tooltip("地牢模式走路一步的位移距离（探秘模式仍用上面的 走路 stride）")]
+        public float dungeonWalkStride = 1.9f;
+        [Tooltip("地牢模式冲刺一步的位移距离（探秘模式仍用上面的 冲刺 stride）")]
+        public float dungeonRunStride  = 1.5f;
 
         // ------------------------------------------------------------------ 四种声波
 
@@ -731,7 +755,7 @@ namespace EchoPuzzle
                 // 已经站住了就别再走，但也不要强行归零速度 ——
                 // 让惯性自然停下，看起来更顺（角色会滑一小段然后停住）。
                 m_HorizontalVelocity = Vector3.MoveTowards(m_HorizontalVelocity, Vector3.zero,
-                                                           accel * 2f * Time.deltaTime);
+                                                           AccelNow * 2f * Time.deltaTime);
                 IsMoving = false;
                 m_WasMoving = false;
 
@@ -842,6 +866,17 @@ namespace EchoPuzzle
             if (!GameUI.IsDungeonMode) return;
             if (!GameUI.PlayerControllable) return;
 
+            // ★ 战前准备选了「血条蹦迪」时，左 Alt 改为释放它的主动回血，闪避不再触发
+            if (EchoPuzzle.Dungeon.DungeonPreparation.IsHealthDance)
+            {
+                if (Input.GetKeyDown(dungeonDodgeKey))
+                {
+                    var dance = EchoPuzzle.Dungeon.DungeonHealthDanceSkill.Instance;
+                    if (dance != null) dance.TryActivate();
+                }
+                return;
+            }
+
             float now = Time.timeSinceLevelLoad;
 
             // ---- 1) 按下键：开始闪避（只要能量 >= 最小消耗）----
@@ -936,6 +971,11 @@ namespace EchoPuzzle
             // ★ 判断依据是"有没有正在替换中"（m_DodgeRenderers.Count），
             //   不是早就废弃的 m_SavedOutlineAlpha —— 那个字段现在没人赋值了，
             //   用它当判据会导致材质永远恢复不回来。
+            if (m_CachedHealth == null) m_CachedHealth = FindObjectOfType<Dungeon.PlayerHealth>();
+
+            // ★ 幽灵无敌帧（闪避 / 愤怒之音）：期间玩家、武器、瞄准圈一起变淡
+            bool ghost = m_CachedHealth != null && m_CachedHealth.IsGhostInvincible;
+
             if (!IsDodging)
             {
                 if (m_DodgeCharging)
@@ -946,8 +986,10 @@ namespace EchoPuzzle
                     m_ChargeAccum = 0f;
                 }
 
-                ApplyDodgeAlpha(false);
+                if (!ghost) ApplyDodgeAlpha(false);
             }
+
+            if (ghost) ApplyDodgeAlpha(true);
         }
 
         /// <summary>
@@ -1962,6 +2004,16 @@ namespace EchoPuzzle
             bool wantRun   = ReadSprintState();
             bool wantSneak = ReadSneakState();
 
+            // ★ 地牢模式强制移速：怪物潮期间只能走，非战斗时强制冲刺（不看玩家按键）
+            if (dungeonForceWaveWalkSpeed && GameUI.IsDungeonMode)
+            {
+                Dungeon.MonsterWaveManager waves = Dungeon.MonsterWaveManager.Instance;
+                bool fighting = waves != null && waves.IsWaveActive;
+
+                wantRun   = !fighting;
+                wantSneak = false;
+            }
+
             // ★★ 闪避期间：**暂时退出冲刺 / 潜行** ★★
             //
             //   需求原文："我希望在按住shift或ctrl时按左alt时，会暂时退出冲刺、
@@ -1981,6 +2033,10 @@ namespace EchoPuzzle
 
             float sneakNow = sneakSpeed;
 
+            // ★ 地牢模式走自己的一套走路 / 冲刺速度
+            float walkNow = GameUI.IsDungeonMode ? dungeonWalkSpeed : walkSpeed;
+            float runNow  = GameUI.IsDungeonMode ? dungeonRunSpeed  : runSpeed;
+
             // ★ 击杀怪物后的潜行加速：
             //   刚击杀时 = sneakSpeed × sneakBoostMultiplier（默认 4 倍），
             //   然后在 sneakBoostFadeDuration（默认 1 秒）内**线性**回落到 sneakSpeed。
@@ -1995,15 +2051,15 @@ namespace EchoPuzzle
             }
 
             // ★★ 闪避的峰值速度：固定 = 走路速度 × dodgeSpeedMultiplier（默认 17）★★
-            float dodgePeak = walkSpeed * Mathf.Max(1f, dodgeSpeedMultiplier);
+            float dodgePeak = walkNow * Mathf.Max(1f, dodgeSpeedMultiplier);
 
             // ★★ "当前该有的速度" —— **不论是否在闪避**，都按玩家此刻的按键算 ★★
             //
             //   闪避减速段的目标就是它，所以玩家在闪避期间按住 Shift，
             //   减速段最后会落到冲刺速度。
             float naturalSpeed = wantSneak ? sneakNow
-                               : wantRun   ? runSpeed
-                               : walkSpeed;
+                               : wantRun   ? runNow
+                               : walkNow;
 
             // ★★ 闪避的三段式移速曲线 ★★
             //
@@ -2071,7 +2127,7 @@ namespace EchoPuzzle
                 if (IsDodging)
                     m_HorizontalVelocity = world;
                 else
-                    m_HorizontalVelocity = Vector3.MoveTowards(m_HorizontalVelocity, world, accel * Time.deltaTime);
+                    m_HorizontalVelocity = Vector3.MoveTowards(m_HorizontalVelocity, world, AccelNow * Time.deltaTime);
 
                 IsMoving = true;
 
@@ -2100,7 +2156,7 @@ namespace EchoPuzzle
             else
             {
                 m_HorizontalVelocity = Vector3.MoveTowards(m_HorizontalVelocity, Vector3.zero,
-                                                           accel * 2f * Time.deltaTime);
+                                                           AccelNow * 2f * Time.deltaTime);
                 IsMoving = false;
             }
 
@@ -2125,6 +2181,20 @@ namespace EchoPuzzle
                     walkTurnLerp * Time.deltaTime);
         }
 
+        /// <summary>
+        /// 某个移动模式下一步要走过多少米。地牢模式用 dungeonWalkStride / dungeonRunStride，
+        /// 探秘模式仍用 walkStride / runStride；潜行不分模式（地牢默认禁用潜行）。
+        /// </summary>
+        private float StrideFor(MoveMode mode)
+        {
+            if (mode == MoveMode.Sneak) return sneakStride;
+
+            if (GameUI.IsDungeonMode)
+                return mode == MoveMode.Run ? dungeonRunStride : dungeonWalkStride;
+
+            return mode == MoveMode.Run ? runStride : walkStride;
+        }
+
         private void HandleStrideNoise()
         {
             if (echo == null) return;
@@ -2135,9 +2205,8 @@ namespace EchoPuzzle
 
             if (!preset.enabled) return;
 
-            float stride = Mode == MoveMode.Sneak ? sneakStride
-                         : Mode == MoveMode.Run   ? runStride
-                         : walkStride;
+            // ★ 地牢模式走自己的一套脚步间距（和它自己那套速度 / 声波一起换）
+            float stride = StrideFor(Mode);
 
             bool isMoving = m_HorizontalVelocity.sqrMagnitude > MovingThreshold;
 

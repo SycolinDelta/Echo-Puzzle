@@ -79,6 +79,10 @@ namespace EchoPuzzle.Dungeon
             // 槽位增加时的文字提示（屏幕中间偏上，白字黑边）
             root.AddComponent<DungeonSlotToastUI>();
 
+            // 回血 / 回蓝的漂浮图形（红色加号 / 蓝色四角星）
+            root.AddComponent<DungeonRestoreFx>();
+
+
 
         }
     }

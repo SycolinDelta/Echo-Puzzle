@@ -32,8 +32,8 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("墙的总血量（玩家子弹伤害会直接扣它）")]
         [Min(1f)] public float maxHealth = 24f;
 
-        [Tooltip("★ 墙耐久度每进入新一层的倍率。需求：1.25\n\n" +
-                 "★ 第 1 层 ×1.0，第 2 层 ×1.25，第 3 层 ×1.5625 …")]
+        [Tooltip("★ 墙耐久度每进入新一层的倍率。需求：1.3\n\n" +
+                 "★ 第 1 层 ×1.0，第 2 层 ×1.3，第 3 层 ×1.69 …")]
         [Min(1f)] public float healthPerStage = 1.25f;
 
         [Tooltip("墙的存在时长（秒），超时自动消失")]
@@ -67,7 +67,7 @@ namespace EchoPuzzle.Dungeon
         /// <summary>
         /// 含层数缩放后的墙耐久度。
         ///
-        /// ★ 需求："怪物墙的耐久度也会在每次进入下一层时 ×1.25。"
+        /// ★ 需求："怪物墙的耐久度也会在每次进入下一层时 ×1.3。"
         /// </summary>
         public float EffectiveMaxHealth
         {
@@ -182,10 +182,10 @@ namespace EchoPuzzle.Dungeon
         {
             // ★★ 耐久度按层数缩放 ★★
             //
-            //   需求："我希望怪物墙的耐久度也会在每次进入下一层时 *1.25。"
+            //   需求："我希望怪物墙的耐久度也会在每次进入下一层时 *1.3。"
             //
             //   ★ 层号来源和怪物血量一致（DungeonBuffState.StageIndex），
-            //     第 1 层 ×1.0，第 2 层 ×1.25，第 3 层 ×1.5625 …
+            //     第 1 层 ×1.0，第 2 层 ×1.3，第 3 层 ×1.69 …
             m_Health = EffectiveMaxHealth;
             m_DieAt  = Time.timeSinceLevelLoad + lifetime;
 

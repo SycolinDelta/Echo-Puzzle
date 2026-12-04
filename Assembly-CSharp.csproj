@@ -64,6 +64,7 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\NavMeshRuntimeBaker.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\WallOccluder.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\HemisphereDome.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\MonsterRingAnnulusFx.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonShopZone.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonModalUi.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\MonsterSkillWall.cs" />
@@ -71,11 +72,13 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\MonsterZone.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBullet.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\BulletTrailRenderer.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonHealthDanceSkill.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\TriggerVolume.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\SpecialZone.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Bootstrap\EchoBootstrap.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBuffSelectUI.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonGoldHUD.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonRestoreFx.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Player\PlayerController.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\EchoRuntimeMaterials.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\PuzzleMonster.cs" />
@@ -83,6 +86,7 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\HideAutoAttach.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBuffDef.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\MonsterHealthBar.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBoss.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonCooldownHUD.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonMonsterBullet.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\UI\GameUI.cs" />
@@ -118,6 +122,7 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\NearestMonsterAudio.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonCurrency.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\AudioSystem.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonPreparation.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Bootstrap\EchoRuntimeBootstrap.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\WorldSnapshot.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\ZoneTrigger.cs" />
@@ -141,6 +146,7 @@
     <None Include="Assets\EchoPuzzle\Shaders\EchoOutline.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoOutlineTransparent.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoVertexColor.shader" />
+    <None Include="Assets\EchoPuzzle\Shaders\EchoRestoreFx.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoSonarTrail.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoOccluder.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoMatte.shader" />

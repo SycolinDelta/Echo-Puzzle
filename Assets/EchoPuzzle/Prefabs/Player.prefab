@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 1328866523474156630}
   - component: {fileID: 1882596778319201519}
   - component: {fileID: 5003066025290591017}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: Body
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -112,7 +112,7 @@ GameObject:
   - component: {fileID: 7800477304221534675}
   - component: {fileID: 8037075149163216503}
   - component: {fileID: 3561946663600021297}
-  m_Layer: 0
+  m_Layer: 8
   m_Name: Player
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -182,7 +182,11 @@ MonoBehaviour:
   walkSpeed: 3.4
   runSpeed: 6.2
   accel: 16
-  walkTurnLerp: 12
+  dungeonWalkSpeed: 5
+  dungeonRunSpeed: 9
+  dungeonAccel: 32
+  dungeonForceWaveWalkSpeed: 1
+  walkTurnLerp: 24
   sneakBoostMultiplier: 4
   sneakBoostFadeDuration: 2
   sneakStride: 1
@@ -190,6 +194,8 @@ MonoBehaviour:
   runStride: 2.3
   minEmitInterval: 0.16
   firstStepDistance: 0.3
+  dungeonWalkStride: 3
+  dungeonRunStride: 4
   walkEcho:
     enabled: 1
     color: {r: 1, g: 1, b: 1, a: 1}
@@ -276,11 +282,11 @@ MonoBehaviour:
     enabled: 1
     color: {r: 1, g: 1, b: 1, a: 1}
     initialAlpha: 0.4
-    rayCount90: 24
+    rayCount90: 36
     rayCount30: 0
     rayCount60: 0
     range: 10
-    speed: 9
+    speed: 13
     trailSpacing: 0.3
     maxBounces: 3
     bounceFalloff: 0.65
@@ -296,11 +302,11 @@ MonoBehaviour:
     enabled: 1
     color: {r: 1, g: 1, b: 1, a: 1}
     initialAlpha: 0.6
-    rayCount90: 24
+    rayCount90: 36
     rayCount30: 0
     rayCount60: 0
     range: 10
-    speed: 9
+    speed: 13
     trailSpacing: 0.3
     maxBounces: 3
     bounceFalloff: 0.65
@@ -340,7 +346,7 @@ MonoBehaviour:
     rayCount30: 0
     rayCount60: 0
     range: 20
-    speed: 9
+    speed: 13
     trailSpacing: 0.3
     maxBounces: 4
     bounceFalloff: 0.65
@@ -445,7 +451,7 @@ MonoBehaviour:
   emitDeathSonar: 1
   deathSonar:
     rayCount90: 120
-    rayCount30: 40
+    rayCount30: 0
     rayCount60: 0
     diffuseCount15: 0
     diffuseCount45: 0

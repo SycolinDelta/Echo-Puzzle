@@ -2333,6 +2333,18 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             // ---- 石子（地牢模式里没有，但保险起见也清一下）----
             StoneThrowSystem stones = FindObjectOfType<StoneThrowSystem>(true);
             if (stones != null) stones.ClearStones();
+
+            // ---- 怪物子弹 ----
+            //   子弹是挂在全局渲染器里的（不随 boss / 地图一起销毁），
+            //   换图时不清的话，上一层的锥弹、泡泡弹、陀螺弹会直接飘到新地图里。
+            ClearMonsterBullets();
+        }
+
+        /// <summary>清空场上所有怪物子弹（换图 / 重开时的公共入口）。</summary>
+        private void ClearMonsterBullets()
+        {
+            if (MonsterBulletRenderer.Instance != null)
+                MonsterBulletRenderer.Instance.ClearAll();
         }
 
         /// <summary>当前地图是否已经建出来过（BeginRun 用它判断要不要立刻重建）。</summary>
@@ -2390,10 +2402,10 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             //   BuildSlots() 会直接 return，地图永远长一样。
             RerollLayout();
 
-            // ★★ 层数缩放：每过一层，怪物血量 / 击杀回蓝 ×1.25 ★★
+            // ★★ 层数缩放：每过一层，怪物血量 ×1.25、击杀回蓝 ×1.2 ★★
             //
             //   CurrentStage 从 0 起步，第一次 RebuildStage 后变成 1 -> 第 1 层 = ×1.0。
-            //   把层号交给 DungeonBuffState，它内部算 StageScale = 1.25^(n-1)。
+            //   把层号交给 DungeonBuffState，它内部算 StageScale = 1.25^(n-1)，回蓝另有 1.2^(n-1)。
             //
             //   ★ 调用的是**静态**方法：不依赖 Instance 是否已创建，
             //     避免 Bootstrap 与 MapGenerator 的初始化时序问题。
@@ -2460,6 +2472,10 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             // ★ 商店的"玩家在区域内"计数是静态的，换层 / 重开时必须清零，
             //   否则上一层的残留会让新一层的商店永远打不开。
             DungeonShopZone.ResetForNewMap();
+
+            // ★ 怪物子弹不归地图 root 管（它们在全局的 MonsterBulletRenderer 里），
+            //   这里必须单独清一次，否则重开 / 换层后上一层的弹幕会留在新地图上。
+            ClearMonsterBullets();
 
             if (m_Root == null) return;
 
@@ -2725,9 +2741,13 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             tv.overrideAlpha = true;
             tv.waveAlpha     = shopWaveAlpha;
 
-            go.AddComponent<DungeonShopZone>();
+            var zone = go.AddComponent<DungeonShopZone>();
 
-            Debug.Log($"[商店] 本层商店格：格子坐标 ({x}, {z})，" +
+            // ★ 店铺归属的房间 = 这个格子落在哪个 35×35 模块块里。
+            //   同一块里的所有商店格共用一份库存（卖一样的东西）。
+            zone.roomKey = new Vector2Int(x / ModuleSize, z / ModuleSize);
+
+            Debug.Log($"[商店] 本层商店格：格子坐标 ({x}, {z})，房间 ({zone.roomKey.x},{zone.roomKey.y})，" +
                       $"世界坐标 ({x * cellSize:F1}, 1, {z * cellSize:F1})");
         }
 

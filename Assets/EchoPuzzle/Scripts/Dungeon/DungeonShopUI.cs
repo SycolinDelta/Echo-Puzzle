@@ -72,16 +72,36 @@ namespace EchoPuzzle.Dungeon
 
         public bool IsOpen { get; private set; }
 
-        // ---- 本次商店的陈列 ----
-        public OfferKind Offer { get; private set; } = OfferKind.None;
+        // ---- 商店库存（★ 同一房间的所有商店格共用一份）----
+        //
+        //   需求："同一个房间里的所有商店单元格出售的商品都是一样的，
+        //         包括刷新后的橙色插件。"
+        //
+        //   ★ 以前陈列是按"商店格实例"掷的，同一间房里 3 个格子会各卖各的，
+        //     在 A 格刷新也不会影响 B 格。
+        //   ✔ 现在库存按**房间**（地图模块 35×35 的块坐标）共享：
+        //     同一间房里无论走进哪一格，看到的都是同一批货；
+        //     刷新 / 购买状态也是同一份，买过的在这里就是售罄。
+        //   ★ 不同房间各自独立，换层 / 重开时整表清空。
 
-        private readonly List<DungeonBuffDef> m_OrangeOptions = new List<DungeonBuffDef>(3);
+        public sealed class ShopStock
+        {
+            public OfferKind offer = OfferKind.None;
+            public readonly List<DungeonBuffDef> options = new List<DungeonBuffDef>(3);
+            public bool orangeBought;
+            public bool upgradeBought;
+        }
 
-        private bool m_OrangeBought;
-        private bool m_UpgradeBought;
+        private static readonly Dictionary<Vector2Int, ShopStock> s_Stocks
+            = new Dictionary<Vector2Int, ShopStock>();
 
-        /// <summary>已经掷过陈列的商店格实例 id（0 = 还没掷过）。</summary>
-        private int m_OfferZoneId;
+        /// <summary>换层 / 重开：所有房间的库存一起作废。</summary>
+        public static void ResetStockForNewMap() => s_Stocks.Clear();
+
+        private ShopStock m_Stock;
+
+        /// <summary>当前这间房卖什么（给绘制用）。</summary>
+        public OfferKind Offer => m_Stock != null ? m_Stock.offer : OfferKind.None;
 
         private DungeonShopZone m_Owner;
         private float           m_PrevTimeScale = 1f;
@@ -152,17 +172,9 @@ namespace EchoPuzzle.Dungeon
             m_Owner = zone;
             IsOpen  = true;
 
-            // ★★ 同一个商店格**只掷一次**陈列 ★★
-            //
-            //   之前是每次打开都 RollOffer()，于是玩家走出去再走进来就能
-            //   免费换一批陈列 —— 等于无限刷新。现在按"商店格实例"记忆：
-            //   同一格永远给同一批货，"已购买"状态也一起保留。
-            //   换层 / 重开会生成新的商店格（实例 id 不同），自然会重新掷。
-            if (m_OfferZoneId != zone.GetInstanceID())
-            {
-                m_OfferZoneId = zone.GetInstanceID();
-                RollOffer();
-            }
+            // ★★ 库存按**房间**取，同一间房的每个格子拿到的都是同一份 ★★
+            //   房间还没掷过就在这里掷一次；已经掷过就原样复用（含已购买状态）。
+            m_Stock = GetStock(zone.roomKey);
 
             m_PrevTimeScale = Time.timeScale;
             Time.timeScale  = 0f;
@@ -199,36 +211,50 @@ namespace EchoPuzzle.Dungeon
 
         // ------------------------------------------------------------------ 陈列
 
-        /// <summary>每次进商店掷一次：橙插件 / 模板升级 / 都没有（互斥）。</summary>
-        private void RollOffer()
+        /// <summary>取某个房间的库存；第一次进来时掷一次货。</summary>
+        private static ShopStock GetStock(Vector2Int roomKey)
         {
-            m_OrangeBought  = false;
-            m_UpgradeBought = false;
+            if (s_Stocks.TryGetValue(roomKey, out ShopStock stock) && stock != null)
+                return stock;
 
-            Offer = OfferKind.None;
+            stock = new ShopStock();
+            s_Stocks[roomKey] = stock;
+
+            DungeonShopUI ui = Instance;
+            if (ui != null) ui.RollOffer(stock);
+
+            return stock;
+        }
+
+        /// <summary>每次进商店掷一次：橙插件 / 模板升级 / 都没有（互斥）。</summary>
+        private void RollOffer(ShopStock stock)
+        {
+            stock.orangeBought  = false;
+            stock.upgradeBought = false;
+            stock.offer         = OfferKind.None;
 
             float r = Random.value;
 
             if (r < orangeChance)
             {
-                Offer = OfferKind.OrangePlugin;
-                RollOrangeOptions();
+                stock.offer = OfferKind.OrangePlugin;
+                RollOrangeOptions(stock);
             }
             else if (r < orangeChance + upgradeChance)
             {
-                Offer = OfferKind.TemplateUpgrade;
+                stock.offer = OfferKind.TemplateUpgrade;
             }
         }
 
         /// <summary>随机陈列 3 个不同的橙插件（已经拿满的会被排除）。</summary>
-        private void RollOrangeOptions()
+        private void RollOrangeOptions(ShopStock stock)
         {
-            m_OrangeOptions.Clear();
+            stock.options.Clear();
 
             var pool = DungeonBuffPool.ByColor(PluginColor.Orange);
             var st   = DungeonBuffState.Instance;
 
-            if (pool == null || pool.Count == 0) { Offer = OfferKind.None; return; }
+            if (pool == null || pool.Count == 0) { stock.offer = OfferKind.None; return; }
 
             // 洗牌，保证三个不重复
             for (int i = 0; i < pool.Count; i++)
@@ -237,7 +263,7 @@ namespace EchoPuzzle.Dungeon
                 (pool[i], pool[j]) = (pool[j], pool[i]);
             }
 
-            for (int i = 0; i < pool.Count && m_OrangeOptions.Count < 3; i++)
+            for (int i = 0; i < pool.Count && stock.options.Count < 3; i++)
             {
                 DungeonBuffDef d = pool[i];
                 if (d == null) continue;
@@ -245,10 +271,10 @@ namespace EchoPuzzle.Dungeon
                 // 达到橙色"同效果最多 2 个"就不再卖
                 if (st != null && st.StacksOf(d) >= d.maxStacks) continue;
 
-                m_OrangeOptions.Add(d);
+                stock.options.Add(d);
             }
 
-            if (m_OrangeOptions.Count == 0) Offer = OfferKind.None;
+            if (stock.options.Count == 0) stock.offer = OfferKind.None;
         }
 
         // ------------------------------------------------------------------ 购买
@@ -279,7 +305,7 @@ namespace EchoPuzzle.Dungeon
 
         private void BuyOrange(DungeonBuffDef def)
         {
-            if (def == null || m_OrangeBought) return;
+            if (def == null || m_Stock == null || m_Stock.orangeBought) return;
 
             var gold = DungeonCurrency.Instance;
             if (gold == null || !gold.TrySpend(orangePrice)) return;
@@ -287,22 +313,23 @@ namespace EchoPuzzle.Dungeon
             var st = DungeonBuffState.Instance;
             if (st != null) st.Add(def);
 
-            m_OrangeBought = true;
+            m_Stock.orangeBought = true;
         }
 
         private void RefreshOrange()
         {
-            if (m_OrangeBought) return;
+            if (m_Stock == null || m_Stock.orangeBought) return;
 
             var gold = DungeonCurrency.Instance;
             if (gold == null || !gold.TrySpend(orangeRefreshPrice)) return;
 
-            RollOrangeOptions();
+            // ★ 刷新的是"这个房间的陈列" —— 同房间其它格子跟着一起变
+            RollOrangeOptions(m_Stock);
         }
 
         private void BuyUpgrade()
         {
-            if (m_UpgradeBought) return;
+            if (m_Stock == null || m_Stock.upgradeBought) return;
 
             var st = DungeonBuffState.Instance;
             if (st == null || st.ShopUpgradesLeft <= 0) return;
@@ -310,7 +337,7 @@ namespace EchoPuzzle.Dungeon
             var gold = DungeonCurrency.Instance;
             if (gold == null || !gold.TrySpend(upgradePrice)) return;
 
-            if (st.UpgradeTierFromShop()) m_UpgradeBought = true;
+            if (st.UpgradeTierFromShop()) m_Stock.upgradeBought = true;
         }
 
         // ------------------------------------------------------------------ 绘制
@@ -395,16 +422,16 @@ namespace EchoPuzzle.Dungeon
         private void DrawOrangeOffer(float x, float y, float rowW, float rowH)
         {
             GUI.Label(new Rect(x, y, rowW, 30f),
-                      m_OrangeBought ? "橙色插件（本次已购买）" : "橙色插件（只能买一个）", m_DescStyle);
+                      (m_Stock != null && m_Stock.orangeBought) ? "橙色插件（本次已购买）" : "橙色插件（只能买一个）", m_DescStyle);
 
             y += 32f;
 
-            for (int i = 0; i < m_OrangeOptions.Count; i++)
+            for (int i = 0; m_Stock != null && i < m_Stock.options.Count; i++)
             {
-                DungeonBuffDef d = m_OrangeOptions[i];
+                DungeonBuffDef d = m_Stock.options[i];
                 if (d == null) continue;
 
-                bool canBuy = !m_OrangeBought;
+                bool canBuy = m_Stock != null && !m_Stock.orangeBought;
 
                 DrawItem(new Rect(x, y, rowW, rowH),
                          "橙·" + d.name,
@@ -417,7 +444,7 @@ namespace EchoPuzzle.Dungeon
             }
 
             var refresh = new Rect(x, y + 4f, 260f, 48f);
-            bool canRefresh = !m_OrangeBought;
+            bool canRefresh = m_Stock != null && !m_Stock.orangeBought;
 
             if (GUI.Button(refresh, GUIContent.none, m_ClickArea) && canRefresh) RefreshOrange();
             DrawBorder(refresh);
@@ -435,13 +462,13 @@ namespace EchoPuzzle.Dungeon
             string tierNow = st != null ? SlotRules.NameOf(st.Tier) : "?";
             int    left    = st != null ? st.ShopUpgradesLeft : 0;
 
-            bool canBuy = !m_UpgradeBought && left > 0;
+            bool canBuy = m_Stock != null && !m_Stock.upgradeBought && left > 0;
 
             DrawItem(new Rect(x, y, rowW, rowH),
                      "模板升级",
                      $"{tierNow}级 → 下一级　（全局限 2 次，剩余 {left} 次）",
                      upgradePrice, canBuy, BuyUpgrade,
-                     m_UpgradeBought ? "本店已升级" : "升级次数已用完");
+                     (m_Stock != null && m_Stock.upgradeBought) ? "本店已升级" : "升级次数已用完");
         }
 
         /// <summary>

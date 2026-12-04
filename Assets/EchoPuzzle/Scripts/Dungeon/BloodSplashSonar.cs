@@ -71,9 +71,12 @@ namespace EchoPuzzle.Dungeon
         };
 
         [Header("释放位置")]
-        [Tooltip("命中点沿「受击者朝攻击者」方向往外推多少米。\n\n" +
-                 "0 = 就在命中点。稍微推一点可以避免声源卡在碰撞体内部。")]
-        [Min(0f)] public float surfaceOffset = 0.05f;
+        [Tooltip("命中点沿「子弹来的方向」往外推多少米。\n\n" +
+                 "★ 必须往外推：SphereCast 给的 hit.point 是贴在受击者碰撞体**表面**上的点，\n" +
+                 "  不往外推（或者往里推）会让声源正好落在碰撞体内部 ——\n" +
+                 "  水平射线一出膛就打在自己的胶囊体内壁上，整朵血花要么不显示，\n" +
+                 "  要么被反射成朝下的怪东西。")]
+        [Min(0.01f)] public float surfaceOffset = 0.08f;
 
         private void Awake()
         {
@@ -92,8 +95,8 @@ namespace EchoPuzzle.Dungeon
         /// <param name="position">命中点（世界坐标）</param>
         /// <param name="incomingDir">
         /// 子弹的飞行方向（世界坐标，不必归一化）。
-        /// 用来决定"沿哪个方向往外推 + 方位角起点"。
-        /// 传 zero 时会用世界 +Z。
+        /// ★ 声源会沿**这个方向的反向**（也就是往攻击者那一侧）推出去，
+        ///   保证不埋在受击者的碰撞体里。传 zero 时会用世界 -Z。
         /// </param>
         public static void Emit(Vector3 position, Vector3 incomingDir)
         {
@@ -110,8 +113,9 @@ namespace EchoPuzzle.Dungeon
             if (dir.sqrMagnitude < 1e-6f) dir = Vector3.forward;
             dir.Normalize();
 
-            // 命中点稍微往"子弹来的一侧"推一点，避免声源埋在敌人身体里
-            Vector3 pos = position + dir * Mathf.Max(0f, Instance.surfaceOffset);
+            // ★ 命中点沿"子弹来向的反方向"推出去
+            //   —— SphereCast 的 hit.point 贴在碰撞体表面，往里推会直接埋进胶囊体。
+            Vector3 pos = position - dir * Mathf.Max(0.01f, Instance.surfaceOffset);
 
             SonarEmitSettings st = Instance.splashSonar;
 

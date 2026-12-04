@@ -46,6 +46,7 @@ namespace EchoPuzzle.Dungeon
         private const float RefHeight = 1080f;
 
         private DungeonBuffState m_State;
+        private PlayerHealth m_Health;
         private bool m_Dirty = true;
 
         private readonly List<string> m_Lines = new List<string>(8);
@@ -57,9 +58,13 @@ namespace EchoPuzzle.Dungeon
 
         private void MarkDirty() => m_Dirty = true;
 
+        /// <summary>血量变化也要重算：血条蹦迪的伤害倍率是跟着当前血量走的。</summary>
+        private void OnHealthChanged(int current, int max) => m_Dirty = true;
+
         private void OnDestroy()
         {
             if (m_State != null) m_State.Changed -= MarkDirty;
+            if (m_Health != null) m_Health.HealthChanged -= OnHealthChanged;
         }
 
         private void Update()
@@ -70,6 +75,17 @@ namespace EchoPuzzle.Dungeon
                 m_State = DungeonBuffState.Instance;
                 if (m_State != null) m_State.Changed += MarkDirty;
                 m_Dirty = true;
+            }
+
+            // 玩家同理：拿到 PlayerHealth 后挂上血量变化事件
+            if (m_Health == null)
+            {
+                m_Health = FindObjectOfType<PlayerHealth>();
+                if (m_Health != null)
+                {
+                    m_Health.HealthChanged += OnHealthChanged;
+                    m_Dirty = true;
+                }
             }
 
             if (m_Dirty)
@@ -159,7 +175,8 @@ namespace EchoPuzzle.Dungeon
 
                 // ★ 射速同时显示「倍率」和「每秒几发」：
                 //   只看发/秒会误以为没封顶（封顶是倍率 ×8 = 16 发/秒）。
-                //   倍率达到 8 时标「封顶」，并把溢出的伤害/蓝耗也标出来。
+                //   倍率达到 8 时标「封顶」。
+                //   ★ 需求：只显示"到顶"，不再显示溢出多少、也不显示转化出的伤害/蓝耗。
                 float rawRate = w.RawFireRateMul;
                 bool  capped  = rawRate > DungeonWeapon.MaxFireRateMul + 0.001f;
 
@@ -167,12 +184,8 @@ namespace EchoPuzzle.Dungeon
                     ? $"×{w.EffectiveFireRateMul}(封顶) {w.EffectiveShotsPerSecond:F1}/秒"
                     : $"×{rawRate:F2} {w.EffectiveShotsPerSecond:F1}/秒";
 
-                string overflowText = capped
-                    ? $"溢出 伤害×{w.OverflowDamageMul} 蓝耗×{w.OverflowManaCostMul}　"
-                    : "";
-
                 m_StatsLine = $"伤害 {w.EffectiveDamage}　射速 {rateText}　" +
-                              $"蓝耗 {w.EffectiveManaCost}　回蓝 {w.EffectiveKillMana}　{overflowText}";
+                              $"蓝耗 {w.EffectiveManaCost}　回蓝 {w.EffectiveKillMana}";
             }
             else
             {

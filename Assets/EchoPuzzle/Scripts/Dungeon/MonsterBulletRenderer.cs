@@ -48,7 +48,7 @@ namespace EchoPuzzle.Dungeon
 
         [Header("性能")]
         [Tooltip("最多同时存在多少发子弹")]
-        [Range(16, 512)] public int maxBullets = 128;
+        [Range(16, 2048)] public int maxBullets = 2048;
 
         // ---------------------------------------------------------------- 子弹数据
 
@@ -62,6 +62,12 @@ namespace EchoPuzzle.Dungeon
             public Vector3 dir;
 
             public float speed = 9f;
+
+        // ★ 可选的速度渐变：从 speedStart 线性减到 speedEnd，耗时 speedRampSeconds。
+        //   speedRampSeconds <= 0 时不做渐变，速度恒为 speed。
+        public float speedStart;
+        public float speedEnd;
+        public float speedRampSeconds;
             public int   damage = 1;
             public float lifetime;
             public float maxLifetime = 6f;
@@ -99,6 +105,11 @@ namespace EchoPuzzle.Dungeon
 
             // ★★ 爆炸弹（怪物主动技能）：爆炸时对范围内玩家造成溅射伤害 ★★
             public bool  explosive;
+
+            // ★ 全程常亮：不参与"声波扫到才显形"的那套淡入淡出。
+            //   锥弹 / 泡泡弹这种需要玩家一直看得见的弹体用它。
+            public bool  alwaysVisible;
+
             public float blastRadius = 2.5f;
             public int   blastDamage = 2;
 
@@ -118,6 +129,9 @@ namespace EchoPuzzle.Dungeon
 
         /// <summary>SphereCastNonAlloc 的复用缓冲（避免每帧给每颗子弹分配数组）。</summary>
         private readonly RaycastHit[] m_HitBuffer = new RaycastHit[16];
+
+        /// <summary>OverlapSphereNonAlloc 的复用缓冲（"已经和子弹重叠"的玩家判定）。</summary>
+        private readonly Collider[] m_OverlapBuffer = new Collider[8];
 
         private Mesh         m_Mesh;
         private MeshFilter   m_Filter;
@@ -166,9 +180,14 @@ namespace EchoPuzzle.Dungeon
         /// </summary>
         public Body Fire(Vector3 pos, Vector3 dir, DungeonEnemy owner)
         {
-            if (m_Bodies.Count >= Mathf.Clamp(maxBullets, 16, 512))
+            if (m_Bodies.Count >= Mathf.Clamp(maxBullets, 16, 2048))
             {
                 // 上限满了：复用最老的那个
+                // ★ 标记 dead：外部（子母飞刺的分裂协程）持有 Body 引用，
+                //   看到 dead 才会停止从这颗已经不在场上的锥弹继续吐泡泡。
+                Body oldest = m_Bodies[0];
+                if (oldest != null) oldest.dead = true;
+
                 m_Bodies.RemoveAt(0);
             }
 
@@ -196,6 +215,27 @@ namespace EchoPuzzle.Dungeon
 
             m_Bodies.Add(b);
             return b;
+        }
+
+        /// <summary>
+        /// 一次性清空场上所有怪物子弹 —— 换图 / 重开一层时用。
+        ///
+        /// ★ 只清列表是不够的：子母飞刺的分裂协程、还有别的持有 Body 引用的逻辑，
+        ///   下一拍仍然会对着"那颗已经不在场上"的锥弹继续吐泡泡。
+        ///   所以先把每一发都标成 dead，让它们自己知道该收手，再清列表。
+        ///
+        /// ★ 清完之后 LateUpdate 的 vCount 归零，会顺手把 MeshRenderer 关掉，
+        ///   不会留一帧残影。
+        /// </summary>
+        public void ClearAll()
+        {
+            for (int i = 0; i < m_Bodies.Count; i++)
+            {
+                Body b = m_Bodies[i];
+                if (b != null) b.dead = true;
+            }
+
+            m_Bodies.Clear();
         }
 
         // ---------------------------------------------------------------- 每帧
@@ -227,6 +267,13 @@ namespace EchoPuzzle.Dungeon
 
         private void FlyTick(Body b, float dt)
         {
+            // ★ 速度渐变（泡泡弹那种"先快后慢"）：按已存活时间在两头之间插值
+            if (b.speedRampSeconds > 0f)
+            {
+                float k = Mathf.Clamp01(b.lifetime / b.speedRampSeconds);
+                b.speed = Mathf.Lerp(b.speedStart, b.speedEnd, k);
+            }
+
             float dist = b.speed * dt;
 
             // ★★ 用 SphereCast 而不是 Raycast ★★
@@ -244,6 +291,38 @@ namespace EchoPuzzle.Dungeon
 
             if (dist > 0f)
             {
+                // ★★ 先处理"子弹已经和玩家重叠"的情况 ★★
+                //
+                //   Physics.SphereCast 的既定行为：**起始球体已经重叠的碰撞体不参与检测**
+                //   （Unity 文档明确写了这一条）。泡泡弹减速到 1 m/s 之后一帧只走 1.7 cm，
+                //   玩家一迈步就能把整个 0.34 米的球包进去 —— 这时 SphereCast 一帧都报不出来，
+                //   表现就是"人明明撞在泡泡上了，既不掉血也不冒血"（boss 死后残留的泡泡尤其明显）。
+                //
+                //   所以这里先用 OverlapSphere 兜一次：只要此刻子弹球体和玩家胶囊体重叠，直接算命中。
+                // ★ 先做一次便宜的粗筛：玩家离得远就完全不查物理（每帧最多 256 颗子弹）
+                if (m_PlayerHealth == null) m_PlayerHealth = FindObjectOfType<PlayerHealth>();
+
+                bool playerNear = m_PlayerHealth != null &&
+                                  HorizontalDist(m_PlayerHealth.transform.position, b.pos) <= castR + 1.2f;
+
+                if (playerNear)
+                {
+                    int overlap = Physics.OverlapSphereNonAlloc(b.pos, castR, m_OverlapBuffer,
+                                                               hitMask, QueryTriggerInteraction.Ignore);
+
+                    for (int i = 0; i < overlap; i++)
+                    {
+                        Collider c = m_OverlapBuffer[i];
+                        if (c == null) continue;
+
+                        if (!IsPlayerCollider(c)) continue;     // 只兜玩家，墙 / 怪不动
+                        if (ShouldPassThrough(c)) continue;     // 无敌帧的玩家照旧穿过去
+
+                        Explode(b, true);
+                        return;
+                    }
+                }
+
                 // ★★ 一次性扫出这一整段路程上的**所有**碰撞体，再把该忽略的整个丢掉 ★★
                 //
                 //   需求："怪物子弹不会被怪物碰撞" —— 不是"撞到之后强行穿过去"，
@@ -283,7 +362,7 @@ namespace EchoPuzzle.Dungeon
 
                 if (found)
                 {
-                    bool hitPlayer = hit.collider.GetComponentInParent<PlayerController>() != null;
+                    bool hitPlayer = IsPlayerCollider(hit.collider);
 
                     // ★★ 子弹圈：撞墙反弹（最多 bouncesLeft 次）★★
                     //   玩家不受反弹影响：打到玩家永远按普通命中结算。
@@ -318,6 +397,12 @@ namespace EchoPuzzle.Dungeon
 
             b.lifetime += dt;
             if (b.lifetime >= b.maxLifetime) Explode(b, false);
+        }
+
+        /// <summary>这个碰撞体是不是玩家身上的（CharacterController / 任何子物体都算）。</summary>
+        private static bool IsPlayerCollider(Collider col)
+        {
+            return col != null && col.GetComponentInParent<PlayerController>() != null;
         }
 
         /// <summary>
@@ -388,6 +473,14 @@ namespace EchoPuzzle.Dungeon
 
         private void FadeTick(Body b, float dt)
         {
+            // ★ 常亮弹体：直接锁死 alpha，不参与任何淡入淡出
+            if (b.alwaysVisible)
+            {
+                b.alpha = 1f;
+                b.fade  = Fade.Holding;
+                return;
+            }
+
             switch (b.fade)
             {
                 case Fade.Hidden:
@@ -416,12 +509,28 @@ namespace EchoPuzzle.Dungeon
 
                     if (b.fadeTimer >= Mathf.Max(0f, b.holdSeconds))
                     {
+                        // ★ 还泡在光带范围里 -> 不淡出，继续保持全亮
+                        if (SonarWavefrontNearby(b.pos, b.sonarDetectRadius))
+                        {
+                            b.fadeTimer = 0f;
+                            break;
+                        }
+
                         b.fade      = Fade.FadingOut;
                         b.fadeTimer = 0f;
                     }
                     break;
 
                 case Fade.FadingOut:
+                    // ★ 淡出途中又被光带扫到 -> 直接回到全亮，重新计时
+                    if (SonarWavefrontNearby(b.pos, b.sonarDetectRadius))
+                    {
+                        b.alpha     = 1f;
+                        b.fade      = Fade.Holding;
+                        b.fadeTimer = 0f;
+                        break;
+                    }
+
                     b.fadeTimer += dt;
                     b.alpha = 1f - Mathf.Clamp01(b.fadeTimer / Mathf.Max(0.01f, b.fadeOutSeconds));
 
@@ -606,7 +715,7 @@ namespace EchoPuzzle.Dungeon
 
         private void BuildMesh()
         {
-            int cap = Mathf.Clamp(maxBullets, 16, 512);
+            int cap = Mathf.Clamp(maxBullets, 16, 2048);
 
             int vPer = m_UnitSphere.Length;
             int tPer = m_SphereTris.Length;
@@ -616,6 +725,16 @@ namespace EchoPuzzle.Dungeon
             m_Triangles = new int[cap * tPer];
 
             m_Mesh = new Mesh { name = "MonsterBullets" };
+
+            // ★★ 必须是 32 位索引 ★★
+            //
+            //   一个球 363 个顶点，16 位索引最多只能寻址 65535 个顶点 ——
+            //   也就是 **180 颗** 子弹。超出去的索引会在写入时被取模截断
+            //   （实测：69999 -> 4463），那些球的三条边会指到别的子弹的顶点上。
+            //
+            //   表现就是：子弹还在飞、还在扣血，但画面上"没有它"，
+            //   只看到一堆错位的碎片粘在早期子弹身上 —— 三阶段泡泡弹一多必现。
+            m_Mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             m_Mesh.MarkDynamic();
 
             var go = new GameObject("MonsterBulletRendererMesh");
@@ -663,6 +782,11 @@ namespace EchoPuzzle.Dungeon
             for (int i = 0; i < cap; i++)
             {
                 Body b = m_Bodies[i];
+
+                // ★ 常亮弹体（锥弹 / 泡泡弹）最后一道保险：
+                //   不管淡入淡出状态机被谁动过，画的时候一定是全亮。
+                //   只有正在播死亡爆炸（exploding）的那 0.2 秒允许它自己渐变。
+                if (b.alwaysVisible && !b.exploding) b.alpha = 1f;
 
                 if (b.alpha <= 0.001f) continue;
 

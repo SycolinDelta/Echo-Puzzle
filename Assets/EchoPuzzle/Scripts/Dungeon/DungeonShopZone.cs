@@ -22,6 +22,11 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("玩家离开后是否自动关闭商店界面")]
         public bool closeOnExit = true;
 
+        [Tooltip("这个商店格属于哪个房间（地图模块块坐标）。\n\n" +
+                 "★ 同一间房里所有商店格共用一份库存（卖一样的东西）。\n" +
+                 "★ 由 DungeonMapGenerator 在造格子时写入。")]
+        public Vector2Int roomKey;
+
         /// <summary>本格在世界里的位置（给界面显示用）。</summary>
         public Vector3 CellCenter => transform.position;
 
@@ -53,6 +58,9 @@ namespace EchoPuzzle.Dungeon
         {
             s_PlayerInsideCount = 0;
             s_Owner = null;
+
+            // ★ 换图后所有房间的商店库存一起作废（下次进店重新掷）
+            DungeonShopUI.ResetStockForNewMap();
         }
 
         private void OnTriggerEnter(Collider other)

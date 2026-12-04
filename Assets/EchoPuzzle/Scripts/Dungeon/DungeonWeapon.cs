@@ -58,6 +58,17 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("鼠标位移小于多少虚拟像素时视为「还没离开原点」，武器保持朝正前方")]
         [Min(0f)] public float dontMoveEps = 2f;
 
+        // ------------------------------------------------------------------ 自动锁定
+
+        [Header("自动锁定（未按右键时）")]
+        [Tooltip("★ 没按住右键时，自动把虚拟鼠标钉在最近的敌人身上。\n\n" +
+                 "敌人在手刀范围内 -> 剑形，左键出刀；\n" +
+                 "敌人在手刀范围外 -> 进入瞄准，左键射击。")]
+        public bool autoLockTarget = true;
+
+        [Tooltip("自动锁定的搜索半径（米，只算水平距离）")]
+        [Min(1f)] public float autoLockRadius = 24f;
+
         // ------------------------------------------------------------------ 射击
 
         [Header("射击")]
@@ -73,12 +84,12 @@ namespace EchoPuzzle.Dungeon
         // ── 蓝量经济（这几个数要一起看，单独调一个会失衡）──────────
         //
         //   怪物 12 血。当前一组默认值的账：
-        //     3 发打死（damage 4）  -> 花 3 × 2 = 6 蓝
-        //     击杀回 12 蓝          -> 一只怪净赚 +6
+        //     3 发打死（damage 4）  -> 花 3 × 1 = 3 蓝
+        //     击杀回 8 蓝           -> 一只怪净赚 +5
         //
         //   所以：
-        //     · 满蓝 100 = 连开 50 发 = 约 16 只怪，**不需要中途回蓝**
-        //     · 每只净赚 6，一场 10 只的怪潮净赚 60，蓝越打越多
+        //     · 满蓝 100 = 连开 100 发 = 约 33 只怪，**不需要中途回蓝**
+        //     · 每只净赚 5，一场 10 只的怪潮净赚 50，蓝越打越多
         //     · 打空 3 发 = 亏掉一只怪的收益 -> 打得准仍然有意义
         //     · 另外 DungeonMana 还有 1.5/秒 的被动回复兜底（见那边注释）
         //
@@ -107,7 +118,7 @@ namespace EchoPuzzle.Dungeon
 
         [Tooltip("打死一只怪回复的蓝。★ 支持小数（保留三位）\n" +
                  "应与「杀一只所需的蓝」大致相当，明显更高就会越打越富")]
-        [Min(0f)] public float killManaRestore = 12f;
+        [Min(0f)] public float killManaRestore = 8f;
 
         // ------------------------------------------------------------------ 子弹
 
@@ -147,9 +158,9 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("手刀伤害（对扇形内的每只怪物）")]
         [Min(1)] public int handBladeDamage = 4;
 
-        [Tooltip("★ 手刀伤害**每进入新一层**的倍率。需求：1.2\n\n" +
-                 "★ 第 1 层 ×1.0，第 2 层 ×1.2，第 3 层 ×1.44 …")]
-        [Min(1f)] public float handBladeDamagePerStage = 1.2f;
+        // ★ 手刀的层数增长不再单独留一个字段：
+        //   统一用 DungeonBuffState.HandBladeScale（每层 ×1.1），
+        //   免得这里一个 1.2、那里一个 1.1，两个数打架。
 
         [Tooltip("手刀半径（米，只看水平距离）")]
         [Min(0.5f)] public float handBladeRadius = 2.8f;
@@ -406,20 +417,19 @@ namespace EchoPuzzle.Dungeon
         /// <summary>
         /// 含层数缩放后的手刀伤害。
         ///
-        /// ★ 需求："让手刀的伤害每进入新一层后乘 1.2。"
+        /// ★ 需求："手刀伤害增长改为每层 ×1.1"，且
+        ///   "手刀伤害除了每层的增长外不应当吃到任何增伤"。
         ///
-        ///   ★ 层数缩放直接复用 <see cref="DungeonBuffState.StageScale"/> 的思路：
-        ///     但那个是 1.25，手刀要 1.2，所以这里自己按层号算。
-        ///   ★ 第 1 层 = ×1.0，第 2 层 = ×1.2，第 3 层 = ×1.44 …
+        ///   ★ 所以这里**只有**两个因子：基础值 × 层缩放。
+        ///     不带 buff 的 DamageMul、不带射速溢出转伤、不带血条蹦迪的倍率
+        ///     （血条蹦迪在扣血时附加的那一下是它自己的伤害，不算手刀伤害）。
+        ///   ★ 第 1 层 ×1.0，第 2 层 ×1.1，第 3 层 ×1.21 …
         /// </summary>
         public int EffectiveHandBladeDamage
         {
             get
             {
-                int stage = DungeonBuffState.StageIndex;
-
-                float scale = 1f;
-                for (int i = 1; i < stage; i++) scale *= handBladeDamagePerStage;
+                float scale = DungeonBuffState.HandBladeScale;
 
                 return Mathf.Max(1, Mathf.RoundToInt(handBladeDamage * scale));
             }
@@ -471,17 +481,27 @@ namespace EchoPuzzle.Dungeon
         /// ★★ 保留三位小数 ★★
         /// </summary>
         public float EffectiveDamage
-            => Round3(Mathf.Max(0.001f, damage * Mul(s => s.DamageMul) * OverflowDamageMul));
+        {
+            get
+            {
+                float v = damage * Mul(s => s.DamageMul) * OverflowDamageMul;
+
+                var dance = DungeonHealthDanceSkill.Instance;
+                if (dance != null) v *= dance.DamageMultiplier;
+
+                return Round3(Mathf.Max(0.001f, v));
+            }
+        }
 
         /// <summary>
         /// 含 buff 后的击杀回蓝。
         ///
-        /// ★ 再乘当前层的缩放系数（每层 ×1.25）。
+        /// ★ 再乘当前层的缩放系数（每层 ×1.2，见 DungeonBuffState.ManaStageScale）。
         /// ★★ 保留三位小数 ★★
         /// </summary>
         public float EffectiveKillMana
             => Round3(Mathf.Max(0f,
-                   killManaRestore * Mul(s => s.KillManaMul) * DungeonBuffState.StageScale));
+                   killManaRestore * Mul(s => s.KillManaMul) * DungeonBuffState.ManaStageScale));
 
         /// <summary>含 buff 后的射击间隔（秒）。</summary>
         public float EffectiveFireInterval
@@ -531,6 +551,11 @@ namespace EchoPuzzle.Dungeon
         ///   准星画在这里，武器也朝这里。
         /// </summary>
         public Vector2 CrosshairScreen { get; private set; }
+
+        /// <summary>当前自动锁定的敌人（按住右键 / 没有敌人时为 null）。</summary>
+        private PuzzleMonster m_LockMonster;
+
+        private Camera m_Cam;
 
         private Texture2D m_CrossTex;
 
@@ -612,31 +637,153 @@ namespace EchoPuzzle.Dungeon
 
             bool wantAim = Input.GetKey(aimKey);
 
-            if (wantAim && !IsAiming) EnterAim();
-            else if (!wantAim && IsAiming) LeaveAim();
-
-            // ★★ 手刀（需求 2）：没有按住右键瞄准时，单击左键挥出手刀 ★★
-            //     对鼠标方向的扇形造成伤害并清除区域内的怪物子弹。
-            if (!IsAiming)
+            // ★★ 按住右键：自由瞄准，和原来完全一样 ★★
+            //     只有这时鼠标才真正控制武器，锁定立即让位。
+            if (wantAim)
             {
-                // ★ 指针已经在 Update 开头统一积分过了，这里直接用。
+                m_LockMonster = null;
 
-                if (enableHandBlade && CanUseHandBlade() &&
-                    Input.GetKeyDown(fireKey) &&
-                    Time.timeSinceLevelLoad >= m_NextBladeTime)
-                {
-                    TryHandBlade();
-                }
+                if (!IsAiming) EnterAim();
+
+                HandleAimMouse();
+                UpdateAimTransform();
+
+                // ★ 按住 / 单击都走同一个节流，所以手速不会影响射速
+                if (Input.GetKey(fireKey) && Time.timeSinceLevelLoad >= m_NextFireTime)
+                    Fire();
 
                 return;
             }
 
-            HandleAimMouse();
-            UpdateAimTransform();
+            // ★★ 没按右键：自动锁定 24 米内最近的敌人 ★★
+            PuzzleMonster lockTarget = autoLockTarget ? FindLockTarget() : null;
+            m_LockMonster = lockTarget;
 
-            // ★ 按住 / 单击都走同一个节流，所以手速不会影响射速
-            if (Input.GetKey(fireKey) && Time.timeSinceLevelLoad >= m_NextFireTime)
-                Fire();
+            if (lockTarget != null)
+            {
+                // 虚拟鼠标钉在敌人身上（剑尖 / 准星都落在这里）
+                PinCursorTo(lockTarget.transform.position);
+
+                Vector3 toTarget = lockTarget.transform.position - m_Player.transform.position;
+                toTarget.y = 0f;
+
+                if (toTarget.sqrMagnitude > 1e-4f)
+                    AimYaw = Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg;
+
+                // ---- 敌人在手刀范围内：剑形，左键出刀 ----
+                if (IsInHandBladeRange(lockTarget))
+                {
+                    if (IsAiming) LeaveAim();
+
+                    if (enableHandBlade && CanUseHandBlade() &&
+                        Input.GetKeyDown(fireKey) &&
+                        Time.timeSinceLevelLoad >= m_NextBladeTime)
+                    {
+                        TryHandBlade();
+                    }
+
+                    return;
+                }
+
+                // ---- 敌人在手刀范围外：进入瞄准，左键射击 ----
+                if (!IsAiming) EnterAim();
+
+                UpdateAimTransform();
+
+                if (Input.GetKey(fireKey) && Time.timeSinceLevelLoad >= m_NextFireTime)
+                    Fire();
+
+                return;
+            }
+
+            // ---- 附近没有敌人：什么都不做（剑形 + 手刀，和以前一样）----
+            if (IsAiming) LeaveAim();
+
+            if (enableHandBlade && CanUseHandBlade() &&
+                Input.GetKeyDown(fireKey) &&
+                Time.timeSinceLevelLoad >= m_NextBladeTime)
+            {
+                TryHandBlade();
+            }
+        }
+
+        // ------------------------------------------------------------------ 自动锁定
+
+        /// <summary>
+        /// 搜索 <see cref="autoLockRadius"/> 米内**离玩家最近**的一只活怪。
+        ///
+        /// ★ 每帧重新挑一次：只要有敌人比当前锁定对象更近，
+        ///   下一帧就自动换过去（需求："立即更换目标"）。
+        /// </summary>
+        private PuzzleMonster FindLockTarget()
+        {
+            if (m_Player == null) return null;
+
+            Vector3 p = m_Player.transform.position;
+
+            PuzzleMonster[] all = FindObjectsOfType<PuzzleMonster>(true);
+
+            PuzzleMonster best = null;
+            float bestSqr = Mathf.Max(1f, autoLockRadius) * Mathf.Max(1f, autoLockRadius);
+
+            for (int i = 0; i < all.Length; i++)
+            {
+                PuzzleMonster mon = all[i];
+                if (mon == null || mon.DungeonIsDead) continue;
+                if (!mon.isActiveAndEnabled) continue;
+
+                Vector3 d = mon.transform.position - p;
+                d.y = 0f;
+
+                float sqr = d.sqrMagnitude;
+                if (sqr > bestSqr) continue;
+
+                bestSqr = sqr;
+                best    = mon;
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// 这只怪是否已经进入手刀扇形。
+        ///
+        /// ★ 方向和锁定时一致（正对目标），所以只要判距离：
+        ///   刀锋够到它的受击圆柱边缘就算够得着，
+        ///   和 <see cref="TryHandBlade"/> 里那条距离判定同口径。
+        /// </summary>
+        private bool IsInHandBladeRange(PuzzleMonster mon)
+        {
+            if (mon == null || m_Player == null) return false;
+
+            Vector3 p = m_Player.transform.position;
+
+            float dist = new Vector2(mon.transform.position.x - p.x,
+                                     mon.transform.position.z - p.z).magnitude;
+
+            float hurtR = mon.dungeonHurtRadius > 0.01f
+                        ? mon.dungeonHurtRadius
+                        : monsterHurtRadius;
+
+            return dist - hurtR <= handBladeRadius;
+        }
+
+        /// <summary>把虚拟鼠标挪到某个世界点对应的屏幕位置（同时刷新准星坐标）。</summary>
+        private void PinCursorTo(Vector3 worldPos)
+        {
+            if (m_Cam == null) m_Cam = Camera.main;
+            if (m_Cam == null) return;
+
+            Vector3 sp = m_Cam.WorldToScreenPoint(worldPos);
+
+            // 在相机背后就不钉（理论上锁定目标不会跑到背后）
+            if (sp.z <= 0f) return;
+
+            Vector2 p = new Vector2(Mathf.Clamp(sp.x, 0f, Screen.width),
+                                    Mathf.Clamp(sp.y, 0f, Screen.height));
+
+            m_VirtualCursor = p;
+            CrosshairScreen = p;
         }
 
         // ------------------------------------------------------------------ 准星绘制
@@ -1406,6 +1553,7 @@ namespace EchoPuzzle.Dungeon
         /// 对玩家前方一小片扇形区域造成范围伤害并清除区域内的怪物子弹。
         ///
         ///   · 伤害：handBladeDamage（默认 4）× 扇形内每只怪；
+        ///   · ★ 砍死一只就回一次蓝（EffectiveKillMana，和子弹击杀同值）；
         ///   · ★ 打墙：怪物技能墙（MonsterSkillWall）也吃手刀伤害；
         ///   · 清子弹：区域内怪物子弹被清除，但保留爆炸视觉
         ///     （需求："仍然会产生爆炸、地面伤害等效果"——
@@ -1434,7 +1582,18 @@ namespace EchoPuzzle.Dungeon
             Vector3 origin = m_Player.transform.position;
             Vector3 dir;
 
-            if (!TryGetCursorDirection(out dir))
+            // ★ 自动锁定中：直接用「玩家 -> 锁定目标」的水平方向。
+            //   （锁定目标是高个子 boss 时，从它的屏幕点反投地面会偏出去，
+            //     所以这里不绕指针，直接取真实方向。）
+            if (m_LockMonster != null)
+            {
+                dir = m_LockMonster.transform.position - origin;
+                dir.y = 0f;
+
+                if (dir.sqrMagnitude < 1e-4f) dir = m_Player.transform.forward;
+                dir.Normalize();
+            }
+            else if (!TryGetCursorDirection(out dir))
             {
                 dir = m_Player.transform.forward;
                 dir.y = 0f;
@@ -1453,6 +1612,7 @@ namespace EchoPuzzle.Dungeon
             // ---- 1) 伤害扇形内的怪物 ----
             bool hitAny = false;
 
+            var hitMonsters = new List<PuzzleMonster>();
             PuzzleMonster[] monsters = FindObjectsOfType<PuzzleMonster>(true);
 
             for (int i = 0; i < monsters.Length; i++)
@@ -1493,6 +1653,9 @@ namespace EchoPuzzle.Dungeon
 
                 mon.DungeonTakeDamage(EffectiveHandBladeDamage);
 
+                // ★ 回蓝不在这里发：DungeonDie() 是所有死亡路径的唯一出口，
+                //   统一在那边结算（子弹 / 手刀 / 蹦迪 / 毒圈一视同仁）。
+
                 // ★★ 手刀命中 -> 在怪物身上**随机位置**冒溅血 ★★
                 //
                 //   需求："手刀命中敌人时……会在怪物身上随机位置触发一次溅血光带。"
@@ -1501,8 +1664,13 @@ namespace EchoPuzzle.Dungeon
                 //     每次血花都开在同一个位置，看得出是"贴图"。
                 BloodSplashSonar.Emit(BulletTrailRenderer.RandomPointOnMonster(mon), dir);
 
+                hitMonsters.Add(mon);
                 hitAny = true;
             }
+
+            // 血条蹦迪：整次手刀只掷一次骰子
+            var dance = DungeonHealthDanceSkill.Instance;
+            if (dance != null) dance.OnPlayerAttack(hitMonsters);
 
             // ---- 2) ★ 打怪物技能墙 ★ ----
             //

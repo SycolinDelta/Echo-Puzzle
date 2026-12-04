@@ -10,7 +10,7 @@ namespace EchoPuzzle.Dungeon
     ///     探秘模式（PuzzleMode）不挂它，也不受影响。
     ///
     /// ── 规则 ────────────────────────────────────────────────
-    ///   · 默认生命值 6
+    ///   · 默认生命值 8、护盾 5（战前准备界面可以再调整上限）
     ///   · 子弹 / 任何伤害调 <see cref="TakeDamage"/>
     ///   · 降到 0 时：
     ///       - 在玩家脚下释放一次**探秘模式同样的死亡光带**
@@ -242,7 +242,19 @@ namespace EchoPuzzle.Dungeon
 
             // 只延长、不缩短
             if (until > m_InvincibleUntil) m_InvincibleUntil = until;
+
+            // ★ 另外记一份"幽灵无敌"（闪避 / 愤怒之音这种），
+            //   玩家视觉据此变淡，和普通受击无敌区分开。
+            if (until > m_GhostInvincibleUntil) m_GhostInvincibleUntil = until;
         }
+
+        /// <summary>
+        /// 是否处于「闪避那类」无敌帧（闪避 / 愤怒之音）。
+        /// ★ 普通受击无敌不算 —— 那种不该把玩家变透明。
+        /// </summary>
+        public bool IsGhostInvincible => Time.timeSinceLevelLoad < m_GhostInvincibleUntil;
+
+        private float m_GhostInvincibleUntil;
 
         /// <summary>当前是否处于无敌（给 HUD / 闪避视觉判断用）。</summary>
         public bool IsInvincible => Time.timeSinceLevelLoad < m_InvincibleUntil;
@@ -255,7 +267,12 @@ namespace EchoPuzzle.Dungeon
 
             if (IsDeadOrDone() || amount <= 0) return;
 
+            int before = Current;
             Current = Mathf.Min(maxHealth, Current + amount);
+
+            // ★ 回血特效按"实际恢复量"播（满血时不冒加号）
+            int healed = Current - before;
+            if (healed > 0) DungeonRestoreFx.ReportHealth(healed);
 
             HealthChanged?.Invoke(Current, maxHealth);
         }

@@ -123,7 +123,13 @@ namespace EchoPuzzle.Dungeon
         public void Restore(float amount)
         {
             if (amount <= 0f) return;
+
+            float before = Current;
             Set(Current + amount);
+
+            // ★ 回蓝特效按"实际恢复量"播（满蓝时不会继续冒星星）
+            float gained = Current - before;
+            if (gained > 0f) DungeonRestoreFx.ReportMana(gained);
         }
 
         /// <summary>回到开局蓝量（重开 / 换层用）。</summary>

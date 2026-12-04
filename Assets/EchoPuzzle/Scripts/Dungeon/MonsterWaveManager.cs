@@ -16,7 +16,8 @@ namespace EchoPuzzle.Dungeon
     ///   · 全部打完调 <see cref="MonsterZoneArgs.Finish"/> 解除封锁，
     ///     玩家再去终点触发下一层。
     ///
-    /// ★ boss 房（字母 "B"）走另一条流程：只刷**一只** BossMandala，
+    /// ★ boss 房（字母 "B"）走另一条流程：只刷**一只** boss，
+    ///   种类从 DungeonPrefabIndex.bosses 里等概率随机抽（目前是 BossMandala / BossShaman），
     ///   位置固定在模板第 18 行 18 列（房间正中），打死即解除封锁。
     ///
     /// ★ 由 EchoRuntimeBootstrap 在 DungeonMode 场景自动创建，无需手动摆进场景。
@@ -70,7 +71,13 @@ namespace EchoPuzzle.Dungeon
         // ---------------------------------------------------------------- 运行时
 
         private GameObject m_Prefab;
-        private GameObject m_BossPrefab;
+
+        /// <summary>
+        /// boss 池：从 DungeonPrefabIndex.bosses 读出来的可用条目（已过滤空 prefab）。
+        /// boss 房每次从这里随机抽一只。
+        /// </summary>
+        private readonly List<DungeonPrefabIndex.BossEntry> m_BossPool
+            = new List<DungeonPrefabIndex.BossEntry>(8);
         private Transform  m_Root;
         private readonly List<PuzzleMonster> m_Wave = new List<PuzzleMonster>(16);
         private Coroutine m_WaveRoutine;
@@ -78,16 +85,29 @@ namespace EchoPuzzle.Dungeon
 
         private static int s_Counter;
 
+        /// <summary>当前场景里的怪物潮管理器（玩家强制移速要问它"在不在打架"）。</summary>
+        public static MonsterWaveManager Instance { get; private set; }
+
+        /// <summary>怪物潮正在跑（含 boss 战）—— 从刷怪开始到这一波清完为止。</summary>
+        public bool IsWaveActive => m_WaveRoutine != null;
+
         // ---------------------------------------------------------------- 生命周期
 
         private void Awake()
         {
+            Instance = this;
+
             LoadPrefab();
-            LoadBossPrefab();
+            LoadBossPrefabs();
 
             var rootGo = new GameObject("[生成] 怪物潮");
             rootGo.transform.SetParent(transform, false);
             m_Root = rootGo.transform;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         private void OnEnable()
@@ -134,30 +154,75 @@ namespace EchoPuzzle.Dungeon
         }
 
         /// <summary>
-        /// boss prefab（BossMandala）。
+        /// 读 boss 池。
         ///
-        /// ★ 和普通怪一样：优先吃 Resources 里的 DungeonPrefabIndex，
-        ///   索引里引用的是 Assets/EchoPuzzle/Prefabs/BossMandala.prefab，
-        ///   所以改那一份，打包后 boss 房里生成的就是改完的样子。
+        /// ★ 数据来源：Resources 里的 DungeonPrefabIndex.bosses（一个列表）。
+        ///   boss 房每次调用 PickBoss() 随机抽一条，所以**加新 boss 不用改这里**，
+        ///   只要往索引的列表里加一条。
+        ///
+        /// ★ 兜底（列表为空 / 索引丢了）：
+        ///   · 打包后：Resources/EchoRuntime/BossMandala
+        ///   · 编辑器：直接按路径找 Prefabs/BossMandala.prefab
+        ///   这样就算索引资产出问题，boss 房也不会空着。
         /// </summary>
-        private void LoadBossPrefab()
+        private void LoadBossPrefabs()
         {
-            var index = DungeonPrefabIndex.Load();
-            if (index != null) m_BossPrefab = index.bossMandala;
+            m_BossPool.Clear();
 
-            if (m_BossPrefab == null)
-                m_BossPrefab = Resources.Load<GameObject>("EchoRuntime/BossMandala");
+            var index = DungeonPrefabIndex.Load();
+
+            if (index != null && index.bosses != null)
+            {
+                for (int i = 0; i < index.bosses.Count; i++)
+                {
+                    DungeonPrefabIndex.BossEntry e = index.bosses[i];
+                    if (e == null || e.prefab == null) continue;
+                    m_BossPool.Add(e);
+                }
+            }
+
+            if (m_BossPool.Count > 0)
+            {
+                Debug.Log($"[怪物潮] boss 池共 {m_BossPool.Count} 只：" +
+                          string.Join(" / ", m_BossPool.ConvertAll(e => e.prefab.name)));
+                return;
+            }
+
+            // ---- 兜底：只有曼陀罗 ----
+            GameObject fallback = Resources.Load<GameObject>("EchoRuntime/BossMandala");
 
 #if UNITY_EDITOR
-            if (m_BossPrefab == null)
-                m_BossPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+            if (fallback == null)
+                fallback = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
                     "Assets/EchoPuzzle/Prefabs/BossMandala.prefab");
 #endif
-            if (m_BossPrefab == null)
+            if (fallback != null)
+            {
+                m_BossPool.Add(new DungeonPrefabIndex.BossEntry
+                {
+                    prefab   = fallback,
+                    template = DungeonMonsterSkills.MonsterTemplate.Mandala,
+                });
+
                 Debug.LogWarning(
-                    "[怪物潮] 找不到 boss prefab" +
-                    "（Resources/EchoRuntime/DungeonPrefabIndex 或 Assets/EchoPuzzle/Prefabs/BossMandala.prefab），" +
-                    "boss 挑战不会刷 boss。");
+                    "[怪物潮] DungeonPrefabIndex.bosses 是空的，已退回只刷 BossMandala。" +
+                    "请到 Resources/EchoRuntime/DungeonPrefabIndex 里把 boss 加进列表。");
+                return;
+            }
+
+            Debug.LogWarning(
+                "[怪物潮] 找不到任何 boss prefab" +
+                "（Resources/EchoRuntime/DungeonPrefabIndex 或 Assets/EchoPuzzle/Prefabs/BossMandala.prefab），" +
+                "boss 挑战不会刷 boss。");
+        }
+
+        /// <summary>从 boss 池里随机抽一只（池空返回 null）。</summary>
+        private DungeonPrefabIndex.BossEntry PickBoss()
+        {
+            if (m_BossPool.Count == 0) return null;
+
+            // ★ Random.Range(int,int) 是 [min, max)，正好覆盖整个池
+            return m_BossPool[Random.Range(0, m_BossPool.Count)];
         }
 
         // ---------------------------------------------------------------- 事件
@@ -278,7 +343,9 @@ namespace EchoPuzzle.Dungeon
                                       bossSpawnHeight,
                                       zone.BossCell.y * m_CellSize);
 
-            PuzzleMonster boss = SpawnBoss(pos);
+            // ★ 从 boss 池随机抽一只（池里有几只就等概率抽几只）
+            DungeonPrefabIndex.BossEntry entry = PickBoss();
+            PuzzleMonster boss = SpawnBoss(pos, entry);
 
             // ---- 等这只 boss 死亡 ----
             while (boss != null && !boss.DungeonIsDead && !boss.IsHidden())
@@ -291,20 +358,22 @@ namespace EchoPuzzle.Dungeon
         }
 
         /// <summary>
-        /// 生成 boss（BossMandala）。
+        /// 生成 boss（从 boss 池随机抽到的那一只）。
         ///
         /// ★ 外观 / 全部参数都来自 prefab 本身（它就是 PuzzleMonster 的完整副本，
         ///   地牢模式下的 dungeon* 光带参数一并照抄），这里只补齐地牢运行期组件。
         /// ★ 暂不投怪物技能骰子 —— 需求："暂时不用写它的移动和开火规则"。
+        /// ★ 这里对 boss 做的都是**通用**处理（站桩、常亮、受击圆柱、NavMesh 层），
+        ///   没有写死曼陀罗的名字或数值；新 boss 只要 prefab 里数值不同，就自动不一样。
         /// </summary>
-        private PuzzleMonster SpawnBoss(Vector3 pos)
+        private PuzzleMonster SpawnBoss(Vector3 pos, DungeonPrefabIndex.BossEntry entry)
         {
-            if (m_BossPrefab == null) return null;
+            if (entry == null || entry.prefab == null) return null;
 
             s_Counter++;
 
-            var go = Instantiate(m_BossPrefab, pos, Quaternion.identity, m_Root);
-            go.name = "[怪物潮] BossMandala";
+            var go = Instantiate(entry.prefab, pos, Quaternion.identity, m_Root);
+            go.name = "[怪物潮] " + entry.prefab.name;
 
             PuzzleMonster monster = go.GetComponent<PuzzleMonster>();
             if (monster == null) monster = go.AddComponent<PuzzleMonster>();
@@ -321,31 +390,58 @@ namespace EchoPuzzle.Dungeon
                 go.AddComponent<MonsterHealthBar>();
 
             // ★★ boss 技能 + 模板 ★★
-            //   模板固定 Mandala（一套独立技能表，目前内容和输出型一致），
-            //   并且**不投被动骰子** —— 需求："让 BossMandala 不会获得被动"。
+            //   模板从索引条目里取（新 boss 可以有自己的模板，不用改代码），
+            //   并且**不投被动骰子** —— 需求："让 boss 不会获得被动"。
             //   没有这个组件的话左上角连模板图标都画不出来（血条靠它读 Template）。
             DungeonMonsterSkills skills = go.GetComponent<DungeonMonsterSkills>();
             if (skills == null)
                 skills = go.AddComponent<DungeonMonsterSkills>();
 
             skills.RollOnSpawn(enemy, monster, DungeonBuffState.StageIndex,
-                               DungeonMonsterSkills.MonsterTemplate.Mandala, false);
+                               entry.template, false);
 
-            // ★ BossMandala：能开火、不能移动 ★
+            // ★ boss 出场站桩（三阶段会由各自的 boss 脚本解除）★
             //   两个开关一起置位：DungeonEnemy 那边跳过"找射击位 / 靠近"的移动状态机
             //   （但仍每帧算视线），PuzzleMonster 那边直接不执行 MoveTowardTarget，
             //   连声波诱饵（CaptureSonarSource 写进来的 m_StopPoint）都不理会。
             enemy.holdPosition       = true;
             monster.dungeonHoldPosition = true;
 
+            // ★ boss 用半径 1.6 的那张独立 NavMesh（普通怪用 0.53 的默认网）
+            //   agent 是 PuzzleMonster.Start 里才建的，这里只登记 agentTypeID。
+            monster.dungeonNavAgentTypeID = EchoPuzzle.NavMeshRuntimeBaker.BossAgentTypeID;
+
             // ★ 受击圆柱加高到 8 米 ★
             //   boss 球心在 4 米，玩家子弹的弹道在 1.15 米，
             //   子弹自带的 4 米圆柱（0~4）够不到球体上沿，所以给 boss 单独 8 米的判定高度。
             monster.dungeonHurtHeight = 8f;
 
-            // ★ 受击半径 2 米 ★
-            //   普通怪的圆柱半径是 1 米，boss 球半径 1.5 米，所以单独覆盖成 2 米。
-            monster.dungeonHurtRadius = 2f;
+            // ★ 受击圆柱直径 7 米（半径 3.5）★
+            //   普通怪的圆柱半径是 1 米，boss 球半径 1.5 米，所以单独覆盖。
+            monster.dungeonHurtRadius = 3.5f;
+
+            // ★★ 第十二周：曼陀罗魔花本体 ★★
+            //
+            //   · 血量直接读 prefab 的 dungeonMaxHealth（每层 ×1.25 由 DungeonMaxHealth 自动算）
+            //   · 技能全部交给 DungeonBoss 驱动（各技能独立冷却）
+            //   · 关掉 DungeonEnemy 原来那套"蓄力 -> 随机放一个技能"的攻击循环，
+            //     否则 boss 除了自己的技能还会额外打普通弹幕，节奏会乱。
+
+            // ★ boss 站桩不移动，必须让它"常亮"：
+            //   普通怪是「发现玩家 / 想移动」才发波，boss 永远不动，
+            //   一旦和玩家互相看不见就停止发光，光带淡掉 —— 看起来像凭空消失。
+            monster.dungeonEmitAlways = true;
+
+            enemy.fireInterval = 99999f;      // 普通攻击循环实际上永远不会到点
+            enemy.fireWindup   = 0f;
+            enemy.DelayFire(99999f);          // ★ 连"刷出后第一发"也推掉，否则会白送一次扫射
+
+            // ★ 刷出即已知玩家坐标（技能瞄准、视线检测都用得到）
+            enemy.NoticePlayerNow();
+
+            DungeonBoss boss = go.GetComponent<DungeonBoss>();
+            if (boss == null) boss = go.AddComponent<DungeonBoss>();
+            boss.Setup(monster, enemy);
 
             // 血量复位（并推一次事件给血条）
             monster.DungeonResetHealth();
@@ -397,16 +493,23 @@ namespace EchoPuzzle.Dungeon
             PuzzleMonster monster = go.GetComponent<PuzzleMonster>();
             if (monster == null) monster = go.AddComponent<PuzzleMonster>();
 
+            // ★ 血条蹦迪的充能门槛要用"当前普通怪生命上限"：
+            //   必须在被动「生命值 ×2」改 dungeonMaxHealth **之前**记下基础值。
+            DungeonHealthDanceSkill.NoteNormalMonsterBaseHealth(monster.dungeonMaxHealth);
+
             // ★ 项目规矩：所有物体挂 Hide（0 = 正常存在于场景）
             Hide hide = go.GetComponent<Hide>();
             if (hide == null) hide = go.AddComponent<Hide>();
             hide.SetHiding(0);
 
             // 地牢行为 + 头顶血条
-            if (go.GetComponent<DungeonEnemy>() == null)
-                go.AddComponent<DungeonEnemy>();
+            DungeonEnemy enemy = go.GetComponent<DungeonEnemy>();
+            if (enemy == null) enemy = go.AddComponent<DungeonEnemy>();
             if (go.GetComponent<MonsterHealthBar>() == null)
                 go.AddComponent<MonsterHealthBar>();
+
+            // ★ 刷出即已知玩家坐标（视线检测 / 瞄准都用得到）
+            enemy.NoticePlayerNow();
 
             // ★★ 怪物技能系统 ★★
             //   模板按**登场权重**随机（输出 3 / 近战 3 / 控场 2 / 支援 2），

@@ -13,4 +13,8 @@ MonoBehaviour:
   m_Name: DungeonPrefabIndex
   m_EditorClassIdentifier: 
   puzzleMonster: {fileID: 969449437480171860, guid: de7129736c5a4534db48391c2e55f2c8, type: 3}
-  bossMandala: {fileID: 969449437480171860, guid: ae7108fb2b634b00be7aade641cdcd82, type: 3}
+  bosses:
+  - prefab: {fileID: 969449437480171860, guid: ae7108fb2b634b00be7aade641cdcd82, type: 3}
+    template: 4
+  - prefab: {fileID: 969449437480171860, guid: b1d8398f71c4451285b12a88a635e865, type: 3}
+    template: 4

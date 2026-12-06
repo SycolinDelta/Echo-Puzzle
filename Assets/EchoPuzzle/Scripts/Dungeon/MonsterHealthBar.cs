@@ -145,8 +145,12 @@ namespace EchoPuzzle.Dungeon
         /// <summary>模板标记读的技能组件（刷怪时和 DungeonEnemy 一起加上，所以这里懒加载）。</summary>
         private DungeonMonsterSkills m_Skills;
 
-        /// <summary>是不是 BossMandala（它才把血条钉在屏幕正上方）。</summary>
-        private DungeonBoss m_Boss;
+        /// <summary>
+        /// 是不是 boss（它才把血条钉在屏幕正上方）。
+        /// ★ 用 Component 而不是具体类型：曼陀罗是 DungeonBoss、祭师是 DungeonBossShaman，
+        ///   两者都只被用来做"是不是 boss"的判定。
+        /// </summary>
+        private Component m_Boss;
 
         private Texture2D m_White;
 
@@ -241,6 +245,9 @@ namespace EchoPuzzle.Dungeon
             // ★ boss 判定放到每帧这里做：boss 血条要走"常亮"，Update 里就得知道它是不是 boss
             if (m_Boss == null) m_Boss = GetComponent<DungeonBoss>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBoss>();
+            // ★ 第十三周：哥布林祭师用的是另一个脚本，同样要算 boss
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossShaman>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossShaman>();
 
             float now = Time.unscaledTime;
 

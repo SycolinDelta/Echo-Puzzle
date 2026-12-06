@@ -18,3 +18,4 @@ MonoBehaviour:
     template: 4
   - prefab: {fileID: 969449437480171860, guid: b1d8398f71c4451285b12a88a635e865, type: 3}
     template: 4
+    kind: 1

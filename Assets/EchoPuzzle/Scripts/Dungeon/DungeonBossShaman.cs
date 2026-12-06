@@ -1,0 +1,677 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace EchoPuzzle.Dungeon
+{
+    /// <summary>
+    /// 【地牢模式 · Boss 挑战】哥布林祭师（第十三周）。
+    ///
+    /// ── 和曼陀罗魔花（<see cref="DungeonBoss"/>）的关系 ──────────────
+    ///   结构照抄：三阶段、每技能独立冷却、占用窗口、阶段奖励、击杀奖励。
+    ///   区别只有两处：
+    ///     · 技能池换成祭师的四个技能（岩浆飞弹 / 子母光球 / 护体光球 / 星陨）
+    ///     · **全程随机游走**（曼陀罗是一二阶段站桩、三阶段才走）
+    ///
+    /// ── 原版技能（元气骑士）────────────────────────────────
+    ///   · 岩浆飞弹：法杖敲地，四周放 6 发漩涡弹，随后各自分裂成 3 发
+    ///   · 子母光球：一发穿透弹，飞行途中不断留下"分身"，分身向两侧射条弹
+    ///   · 护体光球：召唤光球绕身，碰到掉血
+    ///   · 星陨：在玩家附近召唤陨石，落地爆炸
+    ///
+    /// ── 数值一律不在代码里写死 ──────────────────────────────────
+    ///   ★ 上一版我在 SpawnBoss 里强制覆写血量，导致 Inspector 改不动。
+    ///     这次**所有数值都由 prefab / Inspector 决定**，代码只读不写。
+    ///   ★ 下面这些 public 字段的默认值只是"没在 Inspector 上填时的兜底"，
+    ///     想调直接改 prefab 上的组件。
+    /// </summary>
+    [AddComponentMenu("Echo Puzzle/Dungeon/Dungeon Boss Shaman")]
+    public sealed class DungeonBossShaman : MonoBehaviour
+    {
+        private enum BossSkill
+        {
+            LavaMissile,   // 岩浆飞弹
+            SplitOrb,      // 子母光球
+            GuardOrbs,     // 护体光球
+            Meteor,        // 星陨
+        }
+
+        // ------------------------------------------------------------------ 节奏
+
+        [Header("技能节奏（每个技能独立计时）")]
+        [Min(0.2f)] public float intervalMin = 2f;
+        [Min(0.3f)] public float intervalMax = 4f;
+
+        [Tooltip("二阶段之后间隔乘以这个系数")]
+        [Range(0.3f, 1f)] public float phase2IntervalScale = 0.9f;
+
+        [Tooltip("任意两次技能之间的最小间隙（秒）")]
+        [Min(0f)] public float minGapBetweenCasts = 0.45f;
+
+        [Header("技能开关")]
+        public bool enableLavaMissile = true;
+        public bool enableSplitOrb    = true;
+        public bool enableGuardOrbs   = true;
+        public bool enableMeteor      = true;
+
+        [Header("各技能冷却倍率（1 = 用上面的 2~4 秒；2 = 间隔翻倍）")]
+        [Min(0.1f)] public float intervalMulLavaMissile = 1f;
+        [Min(0.1f)] public float intervalMulSplitOrb    = 1f;
+        [Min(0.1f)] public float intervalMulGuardOrbs   = 1f;
+        [Min(0.1f)] public float intervalMulMeteor      = 1f;
+
+        [Header("各技能占用窗口（秒）——这一招演完之前不放别的")]
+        [Min(0f)] public float windowLavaMissile = 1.2f;
+        [Min(0f)] public float windowSplitOrb    = 2.2f;
+        [Min(0f)] public float windowGuardOrbs   = 5f;
+        [Min(0f)] public float windowMeteor      = 1.4f;
+
+        [Tooltip("所有窗口的统一缩放：<1 更紧凑，>1 更宽松")]
+        [Min(0.1f)] public float busyWindowScale = 1f;
+
+        // ------------------------------------------------------------------ 阶段
+
+        [Header("阶段")]
+        [Tooltip("血量低于这个比例进入二阶段")]
+        [Range(0.05f, 0.95f)] public float phase2Threshold = 0.6667f;
+
+        [Tooltip("血量低于这个比例进入三阶段（技能暂时和二阶段一样）")]
+        [Range(0.05f, 0.95f)] public float phase3Threshold = 0.3334f;
+
+        [Tooltip("每次进入新阶段时一次性给玩家的回蓝（会乘层缩放）")]
+        [Min(0)] public int phaseManaGift = 80;
+
+        [Tooltip("每次进入新阶段时回复的生命上限比例（1/3，向上取整）")]
+        [Range(0f, 1f)] public float phaseHealRatio = 1f / 3f;
+
+        // ------------------------------------------------------------------ 奖励
+
+        [Header("击杀奖励")]
+        [Min(0)] public int manaReward = 80;
+        [Min(0)] public int goldReward = 60;
+
+        // ------------------------------------------------------------------ 游走（全程）
+
+        [Header("游走（祭师全程移动）")]
+        [Min(0.5f)] public float wanderRadius = 9f;
+        [Min(0.05f)] public float arriveRadius = 0.35f;
+
+        [Tooltip("两次换射击位之间的停顿区间（秒）")]
+        public Vector2 sightPause = new Vector2(0.4f, 1.0f);
+
+        // ------------------------------------------------------------------ 技能数值
+
+        [Header("岩浆飞弹")]
+        [Min(1)] public int lavaCount = 6;
+        [Min(1)] public int lavaDamage = 3;
+        [Min(1f)] public float lavaSpeed = 6.5f;
+        [Tooltip("放出后多久分裂成三发")]
+        [Min(0.1f)] public float lavaSplitDelay = 0.6f;
+        [Min(1)] public int lavaSplitCount = 3;
+        [Min(1)] public int lavaSplitDamage = 2;
+        [Min(1f)] public float lavaSplitSpeed = 5f;
+        [Tooltip("分裂时两侧的偏角（度）")]
+        [Min(1f)] public float lavaSplitAngle = 22f;
+
+        [Header("子母光球")]
+        [Min(1)] public int orbDamage = 3;
+        [Min(1f)] public float orbSpeed = 7f;
+        [Tooltip("沿路径留下几次分身")]
+        [Min(1)] public int orbCloneCount = 3;
+        [Tooltip("每隔多久留一次分身（秒）")]
+        [Min(0.1f)] public float orbCloneInterval = 0.7f;
+        [Tooltip("分身向两侧打出的条弹")]
+        [Min(1)] public int orbBarDamage = 2;
+        [Min(1f)] public float orbBarSpeed = 6f;
+        [Tooltip("每个分身打几轮条弹")]
+        [Min(1)] public int orbBarBursts = 3;
+        [Min(0.1f)] public float orbBarInterval = 0.45f;
+
+        [Header("护体光球")]
+        [Min(1)] public int guardOrbCount = 2;
+        [Min(1)] public int guardOrbDamage = 4;
+        [Min(0.2f)] public float guardOrbSeconds = 5f;
+        [Min(0.3f)] public float guardOrbRadius = 1.8f;
+        [Tooltip("光球绕身转一圈要几秒")]
+        [Min(0.1f)] public float guardOrbTurnSeconds = 3f;
+
+        [Header("星陨")]
+        [Min(1)] public int meteorCount = 3;
+        [Tooltip("二阶段之后用的陨石数量")]
+        [Min(1)] public int meteorCountPhase2 = 5;
+        [Min(1)] public int meteorDamage = 5;
+        [Min(0.5f)] public float meteorSpeed = 22f;
+        [Tooltip("陨石落点相对玩家的散布半径")]
+        [Min(0f)] public float meteorSpread = 2.2f;
+        [Min(0.2f)] public float meteorBlastRadius = 1.8f;
+
+        [Header("出弹点")]
+        [Tooltip("子弹从多高生成（boss 球心 4 米太高，会从玩家头顶飞过）")]
+        [Min(0.2f)] public float fireHeight = 1.8f;
+
+        [Header("调试")]
+        public bool debugLog = true;
+
+        // ------------------------------------------------------------------ 运行时
+
+        private sealed class SkillSlot
+        {
+            public BossSkill skill;
+            public float     timer;
+            public bool      phase2Only;
+        }
+
+        private readonly List<SkillSlot> m_Slots = new List<SkillSlot>(6);
+
+        private PuzzleMonster    m_Monster;
+        private DungeonEnemy     m_Enemy;
+        private PlayerController m_Player;
+
+        private float m_ManaScale = 1f;
+
+        private bool  m_Phase2;
+        private bool  m_Phase3;
+        private bool  m_Rewarded;
+
+        private float m_NextCastAllowed;
+        private float m_BusyUntil;
+
+        public bool IsPhase2 => m_Phase2;
+        public bool IsPhase3 => m_Phase3;
+
+        // ------------------------------------------------------------------ 初始化
+
+        /// <summary>由 <see cref="MonsterWaveManager"/> 在刷出 boss 后调用。</summary>
+        public void Setup(PuzzleMonster monster, DungeonEnemy enemy)
+        {
+            m_Monster = monster;
+            m_Enemy   = enemy;
+
+            m_ManaScale = DungeonBuffState.ManaStageScale;
+
+            m_Slots.Clear();
+            AddSlot(BossSkill.LavaMissile, enableLavaMissile);
+            AddSlot(BossSkill.SplitOrb,    enableSplitOrb);
+            AddSlot(BossSkill.GuardOrbs,   enableGuardOrbs);
+            AddSlot(BossSkill.Meteor,      enableMeteor);
+
+            // ★ 开场把首轮时间均匀铺开，避免几招同时砸下来
+            int n = m_Slots.Count;
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = (i + Random.value) / Mathf.Max(1, n);
+
+                m_Slots[i].timer = Mathf.Lerp(intervalMin,
+                                              Mathf.Max(intervalMin, intervalMax),
+                                              t);
+            }
+
+            m_Player = FindObjectOfType<PlayerController>();
+
+            // ★ 祭师**全程**游走：一开场就解除站桩
+            EnableRoam();
+
+            m_Monster.DungeonHealthChanged += OnHealthChanged;
+        }
+
+        private void OnDestroy()
+        {
+            if (m_Monster != null)
+                m_Monster.DungeonHealthChanged -= OnHealthChanged;
+        }
+
+        private void AddSlot(BossSkill skill, bool enabled)
+        {
+            if (!enabled) return;
+
+            m_Slots.Add(new SkillSlot { skill = skill });
+        }
+
+        // ------------------------------------------------------------------ 血量 / 阶段
+
+        private void OnHealthChanged(float current, float max)
+        {
+            if (m_Monster == null) return;
+
+            if (current > 0.0001f && max > 0.001f)
+            {
+                if (!m_Phase2 && current / max <= phase2Threshold) EnterPhase2();
+                if (!m_Phase3 && current / max <= phase3Threshold) EnterPhase3();
+            }
+
+            if (current <= 0.0001f && !m_Rewarded)
+            {
+                m_Rewarded = true;
+                GrantKillRewards();
+            }
+        }
+
+        private void EnterPhase2()
+        {
+            if (m_Phase2) return;
+
+            m_Phase2 = true;
+            GrantPhaseReward("二阶段");
+
+            // 任务书：三阶段技能暂时与二阶段相同，所以这里只是加速 + 发奖励
+            Debug.Log("[Boss] 哥布林祭师进入二阶段");
+        }
+
+        private void EnterPhase3()
+        {
+            if (m_Phase3) return;
+
+            if (!m_Phase2) EnterPhase2();
+
+            m_Phase3 = true;
+            GrantPhaseReward("三阶段");
+
+            Debug.Log("[Boss] 哥布林祭师进入三阶段（技能沿用二阶段）");
+        }
+
+        /// <summary>进入新阶段：回蓝 + 护盾回满 + 回 1/3 生命上限。</summary>
+        private void GrantPhaseReward(string tag)
+        {
+            float scale = Mathf.Max(1f, m_ManaScale);
+            int manaGain = Mathf.Max(0, Mathf.RoundToInt(phaseManaGift * scale));
+
+            DungeonMana mana = DungeonMana.Instance;
+            if (mana != null) mana.Restore(manaGain);
+
+            int healed = 0;
+
+            PlayerHealth health = FindObjectOfType<PlayerHealth>();
+            if (health != null)
+            {
+                health.SetShield(health.MaxShield);
+
+                healed = Mathf.CeilToInt(health.maxHealth * Mathf.Clamp01(phaseHealRatio));
+                health.Heal(healed);
+            }
+
+            Debug.Log($"[Boss] 哥布林祭师进入{tag}：回蓝 {manaGain}，护盾回满，回血 {healed}");
+        }
+
+        private void GrantKillRewards()
+        {
+            float manaScale = Mathf.Max(1f, m_ManaScale);
+
+            DungeonMana mana = DungeonMana.Instance;
+
+            if (mana != null)
+            {
+                float total   = Mathf.Max(0f, manaReward * manaScale);
+                float already = DungeonWeapon.Instance != null
+                              ? DungeonWeapon.Instance.EffectiveKillMana
+                              : 0f;
+                float topUp   = Mathf.Max(0f, total - already);
+
+                if (topUp > 0f) mana.Restore(topUp);
+            }
+
+            DungeonCurrency gold = DungeonCurrency.Instance;
+            if (gold != null)
+            {
+                float goldScale = Mathf.Max(1f, DungeonBuffState.StageScale);
+
+                int already = Mathf.Max(0, gold.goldPerKill);
+                gold.Add(Mathf.Max(0, Mathf.RoundToInt(goldReward * goldScale) - already));
+            }
+
+            Debug.Log($"[Boss] 哥布林祭师被击败：回蓝 {manaReward * manaScale:0}，金币 {goldReward:0}");
+        }
+
+        // ------------------------------------------------------------------ 游走
+
+        /// <summary>
+        /// 解除站桩，接上普通怪那套"绕着玩家换射击位"的状态机。
+        ///
+        /// ★ 三个开关必须一起开（照抄曼陀罗三阶段的做法）：
+        ///   ① enemy.holdPosition = false
+        ///   ② monster.dungeonHoldPosition = false
+        ///   ③ monster.dungeonPinHeight = true（竖直锁死，别被重力拉下去）
+        /// </summary>
+        private void EnableRoam()
+        {
+            if (m_Enemy != null)
+            {
+                m_Enemy.holdPosition     = false;
+                m_Enemy.forceLineOfSight = true;
+
+                m_Enemy.wanderRadius = Mathf.Max(0.5f, wanderRadius);
+                m_Enemy.arriveRadius = Mathf.Max(0.05f, arriveRadius);
+
+                float lo = Mathf.Max(0f, Mathf.Min(sightPause.x, sightPause.y));
+                float hi = Mathf.Max(0f, Mathf.Max(sightPause.x, sightPause.y));
+                m_Enemy.sightPause = new Vector2(lo, hi);
+
+                m_Enemy.RefreshSnapshotNow();
+            }
+
+            if (m_Monster != null)
+            {
+                m_Monster.dungeonHoldPosition = false;
+                m_Monster.dungeonPinHeight    = true;
+            }
+        }
+
+        // ------------------------------------------------------------------ 主循环
+
+        private void Update()
+        {
+            if (m_Monster == null || m_Monster.DungeonIsDead) return;
+
+            float dt = Time.deltaTime;
+
+            // 挑"过期最久"的那个技能（避免排在后面的被饿死）
+            SkillSlot best = null;
+
+            for (int i = 0; i < m_Slots.Count; i++)
+            {
+                SkillSlot slot = m_Slots[i];
+
+                slot.timer -= dt;
+                if (slot.timer > 0f) continue;
+
+                if (best == null || slot.timer < best.timer) best = slot;
+            }
+
+            if (best == null) return;
+
+            // 上一个技能还在演 -> 排队等
+            if (Time.time < m_BusyUntil) return;
+            if (Time.time < m_NextCastAllowed) return;
+
+            best.timer = NextInterval(best.skill);
+            m_NextCastAllowed = Time.time + Mathf.Max(0f, minGapBetweenCasts);
+
+            Cast(best.skill);
+
+            m_BusyUntil = Time.time + DurationOf(best.skill);
+        }
+
+        private float NextInterval(BossSkill skill)
+        {
+            float gap = Random.Range(intervalMin, Mathf.Max(intervalMin, intervalMax));
+
+            gap *= IntervalMulOf(skill);
+
+            if (m_Phase2) gap *= Mathf.Clamp(phase2IntervalScale, 0.3f, 1f);
+
+            return Mathf.Max(0.2f, gap);
+        }
+
+        private float IntervalMulOf(BossSkill skill)
+        {
+            switch (skill)
+            {
+                case BossSkill.LavaMissile: return Mathf.Max(0.1f, intervalMulLavaMissile);
+                case BossSkill.SplitOrb:    return Mathf.Max(0.1f, intervalMulSplitOrb);
+                case BossSkill.GuardOrbs:   return Mathf.Max(0.1f, intervalMulGuardOrbs);
+                case BossSkill.Meteor:      return Mathf.Max(0.1f, intervalMulMeteor);
+                default:                    return 1f;
+            }
+        }
+
+        private float DurationOf(BossSkill skill)
+        {
+            float w;
+
+            switch (skill)
+            {
+                case BossSkill.LavaMissile: w = windowLavaMissile; break;
+                case BossSkill.SplitOrb:    w = windowSplitOrb;    break;
+                case BossSkill.GuardOrbs:   w = windowGuardOrbs;   break;
+                case BossSkill.Meteor:      w = windowMeteor;      break;
+                default:                    w = 0.6f;              break;
+            }
+
+            return Mathf.Max(0f, w * Mathf.Max(0.1f, busyWindowScale));
+        }
+
+        // ------------------------------------------------------------------ 技能分发
+
+        private void Cast(BossSkill skill)
+        {
+            if (debugLog) Debug.Log($"[Boss] 哥布林祭师释放技能：{skill}");
+
+            switch (skill)
+            {
+                case BossSkill.LavaMissile: StartCoroutine(LavaMissileRoutine()); break;
+                case BossSkill.SplitOrb:    StartCoroutine(SplitOrbRoutine());    break;
+                case BossSkill.GuardOrbs:   StartCoroutine(GuardOrbsRoutine());   break;
+                case BossSkill.Meteor:      CastMeteor();                         break;
+            }
+        }
+
+        // ------------------------------------------------------------------ 岩浆飞弹
+
+        /// <summary>
+        /// 四周放 N 发漩涡弹，delay 后各自分裂成 3 发（中间沿原方向，两侧偏一个角）。
+        /// </summary>
+        private IEnumerator LavaMissileRoutine()
+        {
+            int count = Mathf.Max(1, lavaCount);
+
+            var dirs = new List<Vector3>(count);
+
+            for (int i = 0; i < count; i++)
+            {
+                float a = i * Mathf.PI * 2f / count;
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+
+                dirs.Add(d);
+
+                FireBullet(d, lavaSpeed, lavaDamage, 0.3f,
+                           new Color(1f, 0.45f, 0.2f, 1f), true);
+            }
+
+            yield return new WaitForSeconds(Mathf.Max(0.1f, lavaSplitDelay));
+
+            // 分裂点按"速度 × 时间"推，不依赖子弹对象的实时坐标
+            float travelled = lavaSpeed * lavaSplitDelay;
+
+            for (int i = 0; i < dirs.Count; i++)
+            {
+                Vector3 center = FireOrigin + dirs[i] * travelled;
+                Vector3 axis   = Vector3.Cross(Vector3.up, dirs[i]).normalized;
+
+                int splits = Mathf.Max(1, lavaSplitCount);
+
+                for (int k = 0; k < splits; k++)
+                {
+                    float t = splits <= 1 ? 0f : (k / (float)(splits - 1) - 0.5f);
+                    float angle = t * lavaSplitAngle * 2f;
+
+                    Vector3 d = Quaternion.AngleAxis(angle, Vector3.up) * dirs[i];
+
+                    FireBulletFrom(center, d, lavaSplitSpeed, lavaSplitDamage,
+                                   0.24f, new Color(1f, 0.62f, 0.3f, 1f), true);
+                }
+
+                _ = axis;
+            }
+        }
+
+        // ------------------------------------------------------------------ 子母光球
+
+        /// <summary>
+        /// 一发朝玩家的穿透弹；飞行途中每隔一段时间在原地"留一个分身"，
+        /// 分身在短暂时间里向垂直于飞行方向的两侧打条弹。
+        /// </summary>
+        private IEnumerator SplitOrbRoutine()
+        {
+            Vector3 dir = AimDir();
+            if (dir.sqrMagnitude < 1e-6f) dir = Vector3.forward;
+
+            FireBullet(dir, orbSpeed, orbDamage, 0.32f,
+                       new Color(0.55f, 0.75f, 1f, 1f), true);
+
+            int clones = Mathf.Max(1, orbCloneCount);
+            float interval = Mathf.Max(0.1f, orbCloneInterval);
+
+            for (int c = 1; c <= clones; c++)
+            {
+                yield return new WaitForSeconds(interval);
+
+                Vector3 at = FireOrigin + dir * (orbSpeed * interval * c);
+
+                StartCoroutine(OrbBarRoutine(at, Vector3.Cross(Vector3.up, dir).normalized));
+            }
+        }
+
+        /// <summary>分身：向两侧各打几轮条弹。</summary>
+        private IEnumerator OrbBarRoutine(Vector3 origin, Vector3 side)
+        {
+            int bursts = Mathf.Max(1, orbBarBursts);
+
+            for (int i = 0; i < bursts; i++)
+            {
+                FireBulletFrom(origin, side,  orbBarSpeed, orbBarDamage,
+                               0.22f, new Color(0.7f, 0.85f, 1f, 1f), true);
+                FireBulletFrom(origin, -side, orbBarSpeed, orbBarDamage,
+                               0.22f, new Color(0.7f, 0.85f, 1f, 1f), true);
+
+                yield return new WaitForSeconds(Mathf.Max(0.1f, orbBarInterval));
+            }
+        }
+
+        // ------------------------------------------------------------------ 护体光球
+
+        /// <summary>
+        /// 光球绕身：简化实现 —— 在一个绕 boss 旋转的发射点上不断打出切向子弹，
+        /// 视觉上就是"光球绕着 boss 转、碰到会掉血"。
+        /// </summary>
+        private IEnumerator GuardOrbsRoutine()
+        {
+            float seconds = Mathf.Max(0.2f, guardOrbSeconds);
+            float turn    = Mathf.Max(0.1f, guardOrbTurnSeconds);
+
+            float end = Time.time + seconds;
+
+            float angle = 0f;
+            float step  = 0.25f;
+
+            int orbs = Mathf.Max(1, guardOrbCount);
+
+            while (Time.time < end)
+            {
+                for (int i = 0; i < orbs; i++)
+                {
+                    float a = angle + i * (Mathf.PI * 2f / orbs);
+
+                    Vector3 offset = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * guardOrbRadius;
+                    Vector3 origin = FireOrigin + offset;
+
+                    // 切向方向：绕着 boss 转
+                    Vector3 tangent = new Vector3(-Mathf.Sin(a), 0f, Mathf.Cos(a));
+
+                    FireBulletFrom(origin, tangent, 3.5f, guardOrbDamage,
+                                   0.3f, new Color(1f, 0.85f, 0.4f, 1f), true);
+                }
+
+                angle += Mathf.PI * 2f * (step / turn);
+
+                yield return new WaitForSeconds(step);
+            }
+        }
+
+        // ------------------------------------------------------------------ 星陨
+
+        /// <summary>
+        /// 在玩家附近召唤 N 颗陨石，从高处砸下来，落地爆炸。
+        /// ★ 复用子弹自带的 explosive / blastRadius / blastDamage。
+        /// </summary>
+        private void CastMeteor()
+        {
+            PlayerController player = PlayerAt();
+
+            Vector3 center = player != null
+                           ? player.transform.position
+                           : transform.position;
+
+            int count = m_Phase2 ? Mathf.Max(1, meteorCountPhase2) : Mathf.Max(1, meteorCount);
+
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 off = Random.insideUnitCircle * Mathf.Max(0f, meteorSpread);
+
+                Vector3 target = center + new Vector3(off.x, 0f, off.y);
+
+                Vector3 from = target + Vector3.up * 6f;
+
+                MonsterBulletRenderer.Body b = FireBulletFrom(
+                    from, Vector3.down, meteorSpeed, meteorDamage,
+                    0.4f, new Color(1f, 0.35f, 0.2f, 1f), true);
+
+                if (b == null) continue;
+
+                b.explosive      = true;
+                b.blastRadius    = Mathf.Max(0.5f, meteorBlastRadius);
+                b.blastDamage    = meteorDamage;
+                b.maxLifetime    = 2f;
+            }
+        }
+
+        // ------------------------------------------------------------------ 工具
+
+        private Vector3 FireOrigin
+            => new Vector3(transform.position.x, Mathf.Max(0.3f, fireHeight), transform.position.z);
+
+        private PlayerController PlayerAt()
+        {
+            if (m_Player == null) m_Player = FindObjectOfType<PlayerController>();
+            return m_Player;
+        }
+
+        private Vector3 AimDir()
+        {
+            PlayerController player = PlayerAt();
+            if (player == null) return Vector3.forward;
+
+            Vector3 target = player.transform.position + Vector3.up * 1f;
+
+            Vector3 d = target - FireOrigin;
+
+            return d.sqrMagnitude < 1e-6f ? Vector3.forward : d.normalized;
+        }
+
+        private MonsterBulletRenderer.Body FireBullet(Vector3 dir, float speed, int damage,
+                                                      float radius, Color color, bool alwaysVisible)
+        {
+            return FireBulletFrom(FireOrigin, dir, speed, damage, radius, color, alwaysVisible);
+        }
+
+        private MonsterBulletRenderer.Body FireBulletFrom(Vector3 origin, Vector3 dir, float speed,
+                                                          int damage, float radius, Color color,
+                                                          bool alwaysVisible)
+        {
+            MonsterBulletRenderer r = MonsterBulletRenderer.Instance;
+
+            if (r == null)
+            {
+                var go = new GameObject("MonsterBulletRenderer");
+                r = go.AddComponent<MonsterBulletRenderer>();
+            }
+
+            MonsterBulletRenderer.Body b = r.Fire(origin, dir, m_Enemy);
+            if (b == null) return null;
+
+            b.speed      = Mathf.Max(0.5f, speed);
+            b.damage     = Mathf.Max(1, damage);
+            b.selfRadius = Mathf.Max(0.05f, radius);
+            b.color      = color;
+
+            if (alwaysVisible)
+            {
+                b.alwaysVisible = true;
+                b.fade          = MonsterBulletRenderer.Fade.Holding;
+                b.fadeTimer     = 0f;
+                b.alpha         = 1f;
+            }
+
+            return b;
+        }
+    }
+}

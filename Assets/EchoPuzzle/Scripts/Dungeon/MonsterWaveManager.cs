@@ -439,9 +439,28 @@ namespace EchoPuzzle.Dungeon
             // ★ 刷出即已知玩家坐标（技能瞄准、视线检测都用得到）
             enemy.NoticePlayerNow();
 
-            DungeonBoss boss = go.GetComponent<DungeonBoss>();
-            if (boss == null) boss = go.AddComponent<DungeonBoss>();
-            boss.Setup(monster, enemy);
+            // ★★ 第十三周：按 entry.kind 挂不同的 boss 脚本 ★★
+            //
+            //   ★ 这里**只挂脚本 + 调 Setup**，不再覆盖任何数值
+            //     （血量 / 伤害 / 冷却一律读 prefab，上次的覆写就是这么来的）。
+            switch (entry.kind)
+            {
+                case DungeonPrefabIndex.BossEntry.BossKind.Shaman:
+                {
+                    DungeonBossShaman shaman = go.GetComponent<DungeonBossShaman>();
+                    if (shaman == null) shaman = go.AddComponent<DungeonBossShaman>();
+                    shaman.Setup(monster, enemy);
+                    break;
+                }
+
+                default:
+                {
+                    DungeonBoss boss = go.GetComponent<DungeonBoss>();
+                    if (boss == null) boss = go.AddComponent<DungeonBoss>();
+                    boss.Setup(monster, enemy);
+                    break;
+                }
+            }
 
             // 血量复位（并推一次事件给血条）
             monster.DungeonResetHealth();

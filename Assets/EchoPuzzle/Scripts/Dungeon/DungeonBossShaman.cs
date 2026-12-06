@@ -165,9 +165,17 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("预警圈收缩多久之后爆炸（秒）——玩家靠这个时间躲")]
         [Min(0.1f)] public float meteorWarnSeconds = 0.9f;
 
-        [Tooltip("相邻两颗陨石的落地间隔（秒）。\n" +
-                 "★ 必须 ≥ 玩家的受击无敌时间（PlayerHealth.invincibleDuration，默认 0.5），\n" +
-                 "  否则同帧/连帧爆炸时只有第一颗的伤害会被结算")]
+        [Tooltip("三颗**同时**砸下来（原版手感）。\n" +
+                 "★ 同时落地时伤害由代码统计命中颗数、一次性结算，不会被受击无敌吞掉。\n" +
+                 "关掉 = 按 meteorStaggerSeconds 一颗一颗落（各自结算，视觉上更散）")]
+        public bool meteorSimultaneous = true;
+
+        [Tooltip("命中几颗就算几颗的伤害（3 颗全中 = 15）。\n" +
+                 "关掉 = 不管砸中几颗都只算 1 颗的伤害")]
+        public bool meteorStackDamage = true;
+
+        [Tooltip("仅当 meteorSimultaneous = false 时生效：相邻两颗的落地间隔（秒）。\n" +
+                 "★ 必须 ≥ 玩家的受击无敌（PlayerHealth.invincibleDuration，默认 0.5）")]
         [Min(0f)] public float meteorStaggerSeconds = 0.6f;
 
         [Tooltip("勾上则额外从高空丢一颗下坠弹做视觉（默认关：房间只有 6 米高，\n" +
@@ -206,6 +214,9 @@ namespace EchoPuzzle.Dungeon
 
         private float m_NextCastAllowed;
         private float m_BusyUntil;
+
+        /// <summary>最近一次星陨命中了玩家几颗（只用于日志）。</summary>
+        private int m_LastMeteorHits;
 
         public bool IsPhase2 => m_Phase2;
         public bool IsPhase3 => m_Phase3;
@@ -685,13 +696,166 @@ namespace EchoPuzzle.Dungeon
                 }
             }
 
-            // ★ 每颗陨石独立一条协程：第 i 颗晚 i*stagger 秒起手。
-            //   必须错开，否则三颗同帧爆炸 -> 只有第一颗能穿过受击无敌（0.5 秒），
-            //   后面两颗的伤害会被 PlayerHealth.TakeDamage 直接吞掉。
-            float stagger = Mathf.Max(0f, meteorStaggerSeconds);
+            // ★★ 落地方式 ★★
+            //
+            //   原版是**三颗同时砸下来**（一波）。但本作的 PlayerHealth 有 0.5 秒受击无敌，
+            //   如果三颗各自走子弹爆炸结算，后两颗的伤害会被直接吞掉（只有 5 点生效）。
+            //
+            //   所以：
+            //     · 视觉上仍然同时落地（预警圈同时收完）
+            //     · 伤害由我们自己统计"砸中几颗"，一次性结算：
+            //         命中 1 颗 = 5，命中 2 颗 = 10，命中 3 颗 = 15（可关）
+            //   这样既是"同时砸"，又不会因为无敌帧少算伤害。
+            if (meteorSimultaneous)
+            {
+                StartCoroutine(MeteorVolleyRoutine(targets));
+            }
+            else
+            {
+                // 兜底：想看成"一颗一颗落"的话用这条（每颗隔 stagger 秒，各自结算）
+                float stagger = Mathf.Max(0f, meteorStaggerSeconds);
+
+                for (int i = 0; i < targets.Count; i++)
+                    StartCoroutine(MeteorOneRoutine(targets[i], i * stagger));
+            }
+        }
+
+        // ------------------------------------------------------------------ 星陨：落点 / 结算
+
+        /// <summary>同时落地的一波陨石。</summary>
+        private IEnumerator MeteorVolleyRoutine(List<Vector3> targets)
+        {
+            float warn   = Mathf.Max(0.1f, meteorWarnSeconds);
+            float radius = Mathf.Max(0.5f, meteorBlastRadius);
 
             for (int i = 0; i < targets.Count; i++)
-                StartCoroutine(MeteorOneRoutine(targets[i], i * stagger));
+                SpawnWarnRing(targets[i], warn, radius);
+
+            if (meteorUseFallingRock)
+            {
+                for (int i = 0; i < targets.Count; i++)
+                    SpawnFallingRock(targets[i]);
+            }
+
+            yield return new WaitForSeconds(warn);
+
+            ResolveMeteorDamage(targets, radius);
+
+            if (debugLog)
+            {
+                yield return null;
+                LogMeteorResult(targets.Count);
+            }
+        }
+
+        /// <summary>预警环：从外圈收到圆心，收完就是爆炸时刻。</summary>
+        private void SpawnWarnRing(Vector3 target, float warn, float radius)
+        {
+            float outer  = radius * 1.9f;
+            float inner  = radius * 0.15f;
+            float shrink = (outer - inner) / Mathf.Max(0.05f, warn);
+
+            MonsterRingAnnulusFx.Spawn(
+                target,
+                new Color(1f, 0.42f, 0.15f, 1f),
+                inner, outer, 0.9f, shrink,
+                0.08f, warn * 0.6f, 0.25f);
+        }
+
+        /// <summary>可选的下坠弹（纯视觉，伤害由 <see cref="ResolveMeteorDamage"/> 结算）。</summary>
+        private void SpawnFallingRock(Vector3 target)
+        {
+            FireBulletFrom(target + Vector3.up * 3.5f, Vector3.down, meteorSpeed,
+                           meteorDamage, 0.4f, new Color(1f, 0.35f, 0.2f, 1f), true);
+        }
+
+        /// <summary>
+        /// 结算一波陨石的伤害：先统计命中几颗，再**一次性**扣血。
+        /// ★ 一次性扣，就不会被 0.5 秒受击无敌吞掉后面的颗数。
+        /// </summary>
+        private int ResolveMeteorDamage(List<Vector3> points, float radius)
+        {
+            PlayerHealth ph = FindObjectOfType<PlayerHealth>();
+
+            Vector2 playerPos = ph != null
+                              ? new Vector2(ph.transform.position.x, ph.transform.position.z)
+                              : Vector2.zero;
+
+            int hits = 0;
+
+            for (int i = 0; i < points.Count; i++)
+            {
+                // 爆炸表现（伤害由下面统一结算，所以这里的 blastDamage 设为 0）
+                SpawnBlastVisual(points[i]);
+
+                if (ph == null) continue;
+
+                float d = Vector2.Distance(
+                    playerPos, new Vector2(points[i].x, points[i].z));
+
+                if (d <= radius) hits++;
+            }
+
+            if (ph != null && hits > 0)
+            {
+                int total = meteorStackDamage
+                          ? Mathf.Max(1, meteorDamage) * hits
+                          : Mathf.Max(1, meteorDamage);
+
+                ph.TakeDamage(total);
+            }
+
+            m_LastMeteorHits = hits;
+            return hits;
+        }
+
+        /// <summary>落点的爆炸表现（不动伤害）。</summary>
+        private void SpawnBlastVisual(Vector3 ground)
+        {
+            MonsterBulletRenderer.Body b = FireBulletFrom(
+                ground + Vector3.up * 0.3f, Vector3.up, 0.4f, 1,
+                0.35f, new Color(1f, 0.35f, 0.2f, 1f), true);
+
+            if (b == null) return;
+
+            b.explosive   = true;
+            b.blastRadius = Mathf.Max(0.5f, meteorBlastRadius);
+            b.blastDamage = 0;          // ★ 伤害已由 ResolveMeteorDamage 结算
+            b.maxLifetime = 0.05f;      // 立刻到寿命 -> 当帧触发爆炸表现
+        }
+
+        private void LogMeteorResult(int count)
+        {
+            PlayerHealth ph = FindObjectOfType<PlayerHealth>();
+            if (ph == null) return;
+
+            Debug.Log($"[Boss] 星陨落地：{count} 颗，命中 {m_LastMeteorHits} 颗，" +
+                      $"本次伤害 {Mathf.Max(1, meteorDamage) * Mathf.Max(m_LastMeteorHits, 1)}，" +
+                      $"玩家护盾 {ph.Shield}/{ph.MaxShield}，生命 {ph.Current}");
+        }
+
+        /// <summary>一颗陨石（非同时模式）：等自己的起手延迟，单独砸一次。</summary>
+        private IEnumerator MeteorOneRoutine(Vector3 target, float startDelay)
+        {
+            if (startDelay > 0f)
+                yield return new WaitForSeconds(startDelay);
+
+            float warn   = Mathf.Max(0.1f, meteorWarnSeconds);
+            float radius = Mathf.Max(0.5f, meteorBlastRadius);
+
+            SpawnWarnRing(target, warn, radius);
+
+            if (meteorUseFallingRock) SpawnFallingRock(target);
+
+            yield return new WaitForSeconds(warn);
+
+            ResolveMeteorDamage(new List<Vector3> { target }, radius);
+
+            if (debugLog)
+            {
+                yield return null;
+                LogMeteorResult(1);
+            }
         }
 
         /// <summary>圆周上的一个落点（带半径抖动）。</summary>
@@ -708,74 +872,12 @@ namespace EchoPuzzle.Dungeon
                                center.z + Mathf.Sin(angle) * r);
         }
 
-        /// <summary>一颗陨石：先等自己的起手延迟，铺预警环，warn 秒后落地爆炸。</summary>
-        private IEnumerator MeteorOneRoutine(Vector3 target, float startDelay)
-        {
-            if (startDelay > 0f)
-                yield return new WaitForSeconds(startDelay);
-
-            float warn   = Mathf.Max(0.1f, meteorWarnSeconds);
-            float radius = Mathf.Max(0.5f, meteorBlastRadius);
-
-            // 预警环：从外圈往圆心收，收完就是爆炸时刻
-            float outer  = radius * 1.9f;
-            float inner  = radius * 0.15f;
-            float shrink = (outer - inner) / warn;
-
-            MonsterRingAnnulusFx.Spawn(
-                target,
-                new Color(1f, 0.42f, 0.15f, 1f),
-                inner, outer, 0.9f, shrink,
-                0.08f, warn * 0.6f, 0.25f);
-
-            // 可选：额外丢一颗下坠弹（默认关，见 meteorUseFallingRock 注释）
-            if (meteorUseFallingRock)
-            {
-                FireBulletFrom(target + Vector3.up * 3.5f, Vector3.down, meteorSpeed,
-                               meteorDamage, 0.4f, new Color(1f, 0.35f, 0.2f, 1f), true);
-            }
-
-            yield return new WaitForSeconds(warn);
-
-            BlastAt(target);
-
-            // 落地后等一帧再打日志，这样看到的是伤害结算之后的值
-            if (debugLog)
-            {
-                yield return null;
-
-                PlayerHealth ph = FindObjectOfType<PlayerHealth>();
-
-                if (ph != null)
-                {
-                    float d = Vector2.Distance(
-                        new Vector2(ph.transform.position.x, ph.transform.position.z),
-                        new Vector2(target.x, target.z));
-
-                    Debug.Log($"[Boss] 星陨落地：距玩家 {d:F2}m / 半径 {meteorBlastRadius:F2}m，" +
-                              $"伤害 {meteorDamage}，玩家护盾 {ph.Shield}/{ph.MaxShield}，生命 {ph.Current}");
-                }
-            }
-        }
-
-        /// <summary>在落点直接引爆一颗爆炸弹（0.05 秒后炸，伤害走 blastRadius）。</summary>
-        private void BlastAt(Vector3 ground)
-        {
-            Vector3 origin = ground + Vector3.up * 0.3f;
-
-            MonsterBulletRenderer.Body b = FireBulletFrom(
-                origin, Vector3.up, 0.4f, meteorDamage,
-                0.35f, new Color(1f, 0.35f, 0.2f, 1f), true);
-
-            if (b == null) return;
-
-            b.explosive   = true;
-            b.blastRadius = Mathf.Max(0.5f, meteorBlastRadius);
-            b.blastDamage = Mathf.Max(1, meteorDamage);
-
-            // 几乎立刻到寿命 -> 当帧由 FlyTick 触发 Explode，按 blastRadius 结算伤害
-            b.maxLifetime = 0.05f;
-        }
+        // ------------------------------------------------------------------ 旧版星陨实现已删除
+        //
+        //   旧版把三颗陨石做成"一颗一条协程、先后落地"，并靠 BlastAt 各放一颗爆炸弹。
+        //   现在统一走 MeteorVolleyRoutine + ResolveMeteorDamage：
+        //     · 三颗同时落地
+        //     · 命中几颗就扣 5×几（一次性结算，绕开受击无敌）
 
         // ------------------------------------------------------------------ 工具
 

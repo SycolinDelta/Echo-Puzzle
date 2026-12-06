@@ -140,10 +140,18 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("二阶段之后用的陨石数量")]
         [Min(1)] public int meteorCountPhase2 = 5;
         [Min(1)] public int meteorDamage = 5;
-        [Min(0.5f)] public float meteorSpeed = 22f;
-        [Tooltip("陨石落点相对玩家的散布半径")]
+        [Tooltip("落点相对玩家的散布半径")]
         [Min(0f)] public float meteorSpread = 2.2f;
         [Min(0.2f)] public float meteorBlastRadius = 1.8f;
+
+        [Tooltip("预警圈收缩多久之后爆炸（秒）——玩家靠这个时间躲")]
+        [Min(0.1f)] public float meteorWarnSeconds = 0.9f;
+
+        [Tooltip("勾上则额外从高空丢一颗下坠弹做视觉（默认关：房间只有 6 米高，\n" +
+                 "从 6 米外生成的子弹可能卡在天花板里 / 穿地板，导致落点伤害失效）")]
+        public bool meteorUseFallingRock = false;
+
+        [Min(0.5f)] public float meteorSpeed = 22f;
 
         [Header("出弹点")]
         [Tooltip("子弹从多高生成（boss 球心 4 米太高，会从玩家头顶飞过）")]
@@ -580,8 +588,13 @@ namespace EchoPuzzle.Dungeon
         // ------------------------------------------------------------------ 星陨
 
         /// <summary>
-        /// 在玩家附近召唤 N 颗陨石，从高处砸下来，落地爆炸。
-        /// ★ 复用子弹自带的 explosive / blastRadius / blastDamage。
+        /// 星陨：在玩家附近标出落点（收缩的预警环），warn 秒后落点爆炸。
+        ///
+        /// ★ 为什么不用"从天而降的子弹"：
+        ///   房间只有 6 米高，从 +6 米生成的子弹会卡在天花板里、或者直接穿地板，
+        ///   最后在空气里爆炸，玩家一点事都没有（上一版的 bug 就在这）。
+        ///   ★ 现在改为：环带预警 -> 到点直接在**落点**引爆一颗爆炸弹，
+        ///     伤害走 MonsterBulletRenderer 现成的 blastRadius / blastDamage。
         /// </summary>
         private void CastMeteor()
         {
@@ -593,25 +606,66 @@ namespace EchoPuzzle.Dungeon
 
             int count = m_Phase2 ? Mathf.Max(1, meteorCountPhase2) : Mathf.Max(1, meteorCount);
 
+            var targets = new List<Vector3>(count);
+
+            float warn = Mathf.Max(0.1f, meteorWarnSeconds);
+            float radius = Mathf.Max(0.5f, meteorBlastRadius);
+
+            // 预警环：从外圈往圆心收，收完就是爆炸时刻
+            float outer = radius * 1.9f;
+            float inner = radius * 0.15f;
+            float shrink = (outer - inner) / warn;
+
             for (int i = 0; i < count; i++)
             {
                 Vector2 off = Random.insideUnitCircle * Mathf.Max(0f, meteorSpread);
 
-                Vector3 target = center + new Vector3(off.x, 0f, off.y);
+                Vector3 target = new Vector3(center.x + off.x, 0.4f, center.z + off.y);
 
-                Vector3 from = target + Vector3.up * 6f;
+                targets.Add(target);
 
-                MonsterBulletRenderer.Body b = FireBulletFrom(
-                    from, Vector3.down, meteorSpeed, meteorDamage,
-                    0.4f, new Color(1f, 0.35f, 0.2f, 1f), true);
+                MonsterRingAnnulusFx.Spawn(
+                    target,
+                    new Color(1f, 0.42f, 0.15f, 1f),
+                    inner, outer, 0.9f, shrink,
+                    0.08f, warn * 0.6f, 0.25f);
 
-                if (b == null) continue;
-
-                b.explosive      = true;
-                b.blastRadius    = Mathf.Max(0.5f, meteorBlastRadius);
-                b.blastDamage    = meteorDamage;
-                b.maxLifetime    = 2f;
+                // 可选：额外丢一颗下坠弹（默认关，见 meteorUseFallingRock 注释）
+                if (meteorUseFallingRock)
+                {
+                    FireBulletFrom(target + Vector3.up * 3.5f, Vector3.down, meteorSpeed,
+                                   meteorDamage, 0.4f, new Color(1f, 0.35f, 0.2f, 1f), true);
+                }
             }
+
+            StartCoroutine(MeteorBlastRoutine(targets, warn));
+        }
+
+        private IEnumerator MeteorBlastRoutine(List<Vector3> targets, float warn)
+        {
+            yield return new WaitForSeconds(warn);
+
+            for (int i = 0; i < targets.Count; i++)
+                BlastAt(targets[i]);
+        }
+
+        /// <summary>在落点直接引爆一颗爆炸弹（0.05 秒后炸，伤害走 blastRadius）。</summary>
+        private void BlastAt(Vector3 ground)
+        {
+            Vector3 origin = ground + Vector3.up * 0.3f;
+
+            MonsterBulletRenderer.Body b = FireBulletFrom(
+                origin, Vector3.up, 0.4f, meteorDamage,
+                0.35f, new Color(1f, 0.35f, 0.2f, 1f), true);
+
+            if (b == null) return;
+
+            b.explosive   = true;
+            b.blastRadius = Mathf.Max(0.5f, meteorBlastRadius);
+            b.blastDamage = Mathf.Max(1, meteorDamage);
+
+            // 几乎立刻到寿命 -> 当帧由 FlyTick 触发 Explode，按 blastRadius 结算伤害
+            b.maxLifetime = 0.05f;
         }
 
         // ------------------------------------------------------------------ 工具

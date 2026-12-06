@@ -98,6 +98,21 @@ namespace EchoPuzzle.Dungeon
         /// <summary>生命值变化时触发（当前值、最大值）。给 HUD 用。</summary>
         public event System.Action<int, int> HealthChanged;
 
+        /// <summary>
+        /// 伤害**前置拦截**：技能挂上来后，返回 true 表示这次伤害已被技能接管
+        /// （不再走扣护盾 / 扣血的流程）。
+        ///
+        /// ★ 目前给「应急防护」的防护罩用：护罩把伤害吃掉，改成扣蓝。
+        /// ★ 在受击无敌判定**之后**调用 —— 无敌期间既不掉血也不该扣蓝。
+        /// </summary>
+        public System.Func<int, bool> DamageIntercept;
+
+        /// <summary>
+        /// 这一次伤害**真的结算了**（含被护盾全部吸收的情况），参数是原始伤害值。
+        /// ★ 给「应急防护」的冲击波用：有护盾时受伤要放一次冲击波。
+        /// </summary>
+        public event System.Action<int> DamageApplied;
+
         private PlayerController m_Player;
         private float           m_InvincibleUntil;
         private bool            m_DeathHandled;
@@ -198,6 +213,9 @@ namespace EchoPuzzle.Dungeon
             // 无敌期间不掉血
             if (Time.timeSinceLevelLoad < m_InvincibleUntil) return false;
 
+            // ★ 技能拦截（应急防护的防护罩）：接管这次伤害
+            if (DamageIntercept != null && DamageIntercept(amount)) return true;
+
             m_InvincibleUntil = Time.timeSinceLevelLoad + Mathf.Max(0f, invincibleDuration);
 
             // ★★ 受伤 -> 重置回盾倒计时（4 秒）★★
@@ -215,15 +233,39 @@ namespace EchoPuzzle.Dungeon
                 ShieldChanged?.Invoke(Shield, MaxShield);
             }
 
-            if (remain <= 0) return true;      // 全被护盾挡下了，血量不变
+            if (remain <= 0)
+            {
+                // 全被护盾挡下了，血量不变 —— 但伤害事件照样要通知
+                DamageApplied?.Invoke(amount);
+                return true;      // 全被护盾挡下了，血量不变
+            }
 
             Current = Mathf.Max(0, Current - remain);
 
             HealthChanged?.Invoke(Current, maxHealth);
+            DamageApplied?.Invoke(amount);
 
             if (Current <= 0) Die();
 
             return true;
+        }
+
+        /// <summary>
+        /// 直接扣血：**无视护盾、无视无敌帧**，也不会触发受击无敌。
+        ///
+        /// ★ 给"以血换蓝"这类**玩家自己付出的代价**用（血蓝转换的主动）。
+        ///   如果走 <see cref="TakeDamage"/>，护盾会先顶掉，就变成"扣盾换蓝"了。
+        /// </summary>
+        public void PayHealthDirect(int amount)
+        {
+            if (!IsEnabledHere) return;
+            if (IsDeadOrDone()) return;
+            if (amount <= 0) return;
+
+            Current = Mathf.Max(0, Current - amount);
+            HealthChanged?.Invoke(Current, maxHealth);
+
+            if (Current <= 0) Die();
         }
 
         /// <summary>

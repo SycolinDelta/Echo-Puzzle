@@ -82,6 +82,12 @@ namespace EchoPuzzle.Dungeon
             // 回血 / 回蓝的漂浮图形（红色加号 / 蓝色四角星）
             root.AddComponent<DungeonRestoreFx>();
 
+            // ★ 第十三周：玩家技能「应急防护」（护罩 / 蹲守 / 冲击波）
+            root.AddComponent<PlayerGuardSkill>();
+
+            // ★ 第十三周：玩家技能「血蓝转换」（被动以蓝换血 + X 主动以血换蓝）
+            root.AddComponent<PlayerBloodManaSkill>();
+
 
 
         }

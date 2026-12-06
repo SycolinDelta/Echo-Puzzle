@@ -1175,6 +1175,9 @@ namespace EchoPuzzle
         /// <summary>当前输入对应的世界移动方向（没有输入时用玩家正面）。</summary>
         private Vector3 CurrentMoveDirection()
         {
+            // ★ 蹲守姿态：不接受移动输入
+            if (externalMoveLock) return Vector3.zero;
+
             float h = -Input.GetAxisRaw("Horizontal");
             float v = Input.GetAxisRaw("Vertical");
 
@@ -1451,6 +1454,12 @@ namespace EchoPuzzle
         [Header("地牢模式 · 闪避")]
         [Tooltip("闪避按键")]
         public KeyCode dungeonDodgeKey = KeyCode.LeftAlt;
+
+        /// <summary>
+        /// 外部锁定移动（玩家技能用）。true = 这一帧不接受移动输入。
+        /// ★ 目前给「应急防护」的蹲守姿态用：蹲守时不可移动。
+        /// </summary>
+        [System.NonSerialized] public bool externalMoveLock;
 
         // ---------------------------------------------------------------- 冲刺 / 潜行
 

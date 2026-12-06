@@ -329,7 +329,20 @@ namespace EchoPuzzle.Dungeon
         public float EffectiveManaCost
             => Round3(Mathf.Max(0f, (manaCost + ManaCostAdd)
                                      * Mul(s => s.ManaCostMul)
+                                     * Mathf.Max(0f, ExternalManaCostMul)
                                      * OverflowManaCostMul));
+
+        /// <summary>
+        /// 外部（玩家技能）乘进来的蓝耗倍率。1 = 不生效。
+        /// ★ 目前给「应急防护」的蹲守姿态用：蹲守时蓝耗 ×0.8。
+        /// </summary>
+        [System.NonSerialized] public float ExternalManaCostMul = 1f;
+
+        /// <summary>
+        /// 外部（玩家技能）乘进来的射速倍率。1 = 不生效。
+        /// ★ 目前给「应急防护」的蹲守姿态用：蹲守时射速 ×1.5（仍受 ×8 封顶）。
+        /// </summary>
+        [System.NonSerialized] public float ExternalFireRateMul = 1f;
 
         // ------------------------------------------------------------------ 射速封顶（第十一周）
 
@@ -339,7 +352,7 @@ namespace EchoPuzzle.Dungeon
         public const float MaxFireRateMul = 8f;
 
         /// <summary>buff 叠出来的**原始**射速倍率（可能超过 8）。</summary>
-        public float RawFireRateMul => Mul(s => s.FireRateMul);
+        public float RawFireRateMul => Mul(s => s.FireRateMul) * Mathf.Max(0f, ExternalFireRateMul);
 
         /// <summary>真正生效的射速倍率（封顶 ×8，保留三位小数）。</summary>
         public float EffectiveFireRateMul => Round3(Mathf.Min(MaxFireRateMul, RawFireRateMul));

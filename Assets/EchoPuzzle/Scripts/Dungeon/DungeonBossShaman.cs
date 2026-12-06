@@ -147,6 +147,11 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("预警圈收缩多久之后爆炸（秒）——玩家靠这个时间躲")]
         [Min(0.1f)] public float meteorWarnSeconds = 0.9f;
 
+        [Tooltip("相邻两颗陨石的落地间隔（秒）。\n" +
+                 "★ 必须 ≥ 玩家的受击无敌时间（PlayerHealth.invincibleDuration，默认 0.5），\n" +
+                 "  否则同帧/连帧爆炸时只有第一颗的伤害会被结算")]
+        [Min(0f)] public float meteorStaggerSeconds = 0.6f;
+
         [Tooltip("勾上则额外从高空丢一颗下坠弹做视觉（默认关：房间只有 6 米高，\n" +
                  "从 6 米外生成的子弹可能卡在天花板里 / 穿地板，导致落点伤害失效）")]
         public bool meteorUseFallingRock = false;
@@ -608,45 +613,70 @@ namespace EchoPuzzle.Dungeon
 
             var targets = new List<Vector3>(count);
 
-            float warn = Mathf.Max(0.1f, meteorWarnSeconds);
-            float radius = Mathf.Max(0.5f, meteorBlastRadius);
-
-            // 预警环：从外圈往圆心收，收完就是爆炸时刻
-            float outer = radius * 1.9f;
-            float inner = radius * 0.15f;
-            float shrink = (outer - inner) / warn;
-
             for (int i = 0; i < count; i++)
             {
                 Vector2 off = Random.insideUnitCircle * Mathf.Max(0f, meteorSpread);
 
-                Vector3 target = new Vector3(center.x + off.x, 0.4f, center.z + off.y);
-
-                targets.Add(target);
-
-                MonsterRingAnnulusFx.Spawn(
-                    target,
-                    new Color(1f, 0.42f, 0.15f, 1f),
-                    inner, outer, 0.9f, shrink,
-                    0.08f, warn * 0.6f, 0.25f);
-
-                // 可选：额外丢一颗下坠弹（默认关，见 meteorUseFallingRock 注释）
-                if (meteorUseFallingRock)
-                {
-                    FireBulletFrom(target + Vector3.up * 3.5f, Vector3.down, meteorSpeed,
-                                   meteorDamage, 0.4f, new Color(1f, 0.35f, 0.2f, 1f), true);
-                }
+                targets.Add(new Vector3(center.x + off.x, 0.4f, center.z + off.y));
             }
 
-            StartCoroutine(MeteorBlastRoutine(targets, warn));
-        }
-
-        private IEnumerator MeteorBlastRoutine(List<Vector3> targets, float warn)
-        {
-            yield return new WaitForSeconds(warn);
+            // ★ 每颗陨石独立一条协程：第 i 颗晚 i*stagger 秒起手。
+            //   必须错开，否则三颗同帧爆炸 -> 只有第一颗能穿过受击无敌（0.5 秒），
+            //   后面两颗的伤害会被 PlayerHealth.TakeDamage 直接吞掉。
+            float stagger = Mathf.Max(0f, meteorStaggerSeconds);
 
             for (int i = 0; i < targets.Count; i++)
-                BlastAt(targets[i]);
+                StartCoroutine(MeteorOneRoutine(targets[i], i * stagger));
+        }
+
+        /// <summary>一颗陨石：先等自己的起手延迟，铺预警环，warn 秒后落地爆炸。</summary>
+        private IEnumerator MeteorOneRoutine(Vector3 target, float startDelay)
+        {
+            if (startDelay > 0f)
+                yield return new WaitForSeconds(startDelay);
+
+            float warn   = Mathf.Max(0.1f, meteorWarnSeconds);
+            float radius = Mathf.Max(0.5f, meteorBlastRadius);
+
+            // 预警环：从外圈往圆心收，收完就是爆炸时刻
+            float outer  = radius * 1.9f;
+            float inner  = radius * 0.15f;
+            float shrink = (outer - inner) / warn;
+
+            MonsterRingAnnulusFx.Spawn(
+                target,
+                new Color(1f, 0.42f, 0.15f, 1f),
+                inner, outer, 0.9f, shrink,
+                0.08f, warn * 0.6f, 0.25f);
+
+            // 可选：额外丢一颗下坠弹（默认关，见 meteorUseFallingRock 注释）
+            if (meteorUseFallingRock)
+            {
+                FireBulletFrom(target + Vector3.up * 3.5f, Vector3.down, meteorSpeed,
+                               meteorDamage, 0.4f, new Color(1f, 0.35f, 0.2f, 1f), true);
+            }
+
+            yield return new WaitForSeconds(warn);
+
+            BlastAt(target);
+
+            // 落地后等一帧再打日志，这样看到的是伤害结算之后的值
+            if (debugLog)
+            {
+                yield return null;
+
+                PlayerHealth ph = FindObjectOfType<PlayerHealth>();
+
+                if (ph != null)
+                {
+                    float d = Vector2.Distance(
+                        new Vector2(ph.transform.position.x, ph.transform.position.z),
+                        new Vector2(target.x, target.z));
+
+                    Debug.Log($"[Boss] 星陨落地：距玩家 {d:F2}m / 半径 {meteorBlastRadius:F2}m，" +
+                              $"伤害 {meteorDamage}，玩家护盾 {ph.Shield}/{ph.MaxShield}，生命 {ph.Current}");
+                }
+            }
         }
 
         /// <summary>在落点直接引爆一颗爆炸弹（0.05 秒后炸，伤害走 blastRadius）。</summary>

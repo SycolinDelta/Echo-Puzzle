@@ -103,6 +103,13 @@ namespace EchoPuzzle.Dungeon
                 return;
             }
 
+            // ★ 蓝已经满了就别用：白白掉 1 血换不到任何蓝
+            if (m_Mana.Current >= m_Mana.Max - 0.001f)
+            {
+                if (debugLog) Debug.Log("[血蓝转换] 蓝已满，无需转换");
+                return;
+            }
+
             m_Health.PayHealthDirect(Mathf.Max(1, convertHealthCost));
             m_Mana.Restore(Mathf.Max(0f, convertManaGain));
 

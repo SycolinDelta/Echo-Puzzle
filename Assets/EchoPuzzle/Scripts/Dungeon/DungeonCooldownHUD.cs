@@ -184,12 +184,19 @@ namespace EchoPuzzle.Dungeon
 
             if (m_BloodMana != null && m_Health != null)
             {
-                bool usable = m_Health.Current > m_BloodMana.convertMinHealth;
+                bool bloodOk = m_Health.Current > m_BloodMana.convertMinHealth;
+
+                // ★ 蓝满时按 X 也不该生效（白掉血），所以格子上也要显示"蓝满"
+                bool manaFull = DungeonMana.Instance != null
+                             && DungeonMana.Instance.Current >= DungeonMana.Instance.Max - 0.001f;
+
+                bool usable = bloodOk && !manaFull;
+
+                string text = !bloodOk ? "血少" : (manaFull ? "蓝满" : "就绪");
 
                 DrawStateSlot(new Rect(bloodX, baseY, size.x, size.y),
                               "血蓝转换", "X",
-                              false, usable,
-                              usable ? "就绪" : "血少");
+                              false, usable, text);
             }
 
             GUI.matrix = saved;

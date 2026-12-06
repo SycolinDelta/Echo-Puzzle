@@ -866,6 +866,9 @@ namespace EchoPuzzle
             if (!GameUI.IsDungeonMode) return;
             if (!GameUI.PlayerControllable) return;
 
+            // ★ 蹲守姿态（应急防护）期间不能闪避 —— 否则等于用一个位移技能破掉"不可移动"
+            if (externalMoveLock) return;
+
             // ★ 战前准备选了「血条蹦迪」时，左 Alt 改为释放它的主动回血，闪避不再触发
             if (EchoPuzzle.Dungeon.DungeonPreparation.IsHealthDance)
             {
@@ -2096,6 +2099,16 @@ namespace EchoPuzzle
 
             float h = Input.GetAxisRaw("Horizontal");
             float v = Input.GetAxisRaw("Vertical");
+
+            // ★ 蹲守姿态（应急防护）：不接受移动输入
+            //
+            //   ★ 注意：`CurrentMoveDirection()` 里那个锁只管"朝向/其它模式"，
+            //     地牢模式真正的位移是在这里算的，所以两处都要挡。
+            if (externalMoveLock)
+            {
+                h = 0f;
+                v = 0f;
+            }
 
             // 左右方向与直觉相反，所以把水平轴取反。前后（v）不动。
             h = -h;

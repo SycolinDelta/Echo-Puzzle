@@ -36,6 +36,14 @@ namespace EchoPuzzle.Dungeon
             Meteor,        // 星陨
         }
 
+        /// <summary>星陨落点的三种摆法（见 <see cref="meteorLayout"/>）。</summary>
+        public enum MeteorLayout
+        {
+            AimPlusRing = 0,   // 一颗砸玩家，其余散开
+            Ring        = 1,   // 全部等角散开
+            Random      = 2,   // 玩家附近随机撒
+        }
+
         // ------------------------------------------------------------------ 节奏
 
         [Header("技能节奏（每个技能独立计时）")]
@@ -136,11 +144,17 @@ namespace EchoPuzzle.Dungeon
         [Min(0.1f)] public float guardOrbTurnSeconds = 3f;
 
         [Header("星陨")]
+        [Tooltip("落点摆法：\n" +
+                 "  AimPlusRing = 第 1 颗砸玩家脚下，其余等角散开（最接近原版手感）\n" +
+                 "  Ring        = 全部等角散在圆周上，中间留空（好躲，但站着不动能全躲）\n" +
+                 "  Random      = 玩家周围随机撒点（圈容易重叠）")]
+        public MeteorLayout meteorLayout = MeteorLayout.AimPlusRing;
+
         [Min(1)] public int meteorCount = 3;
         [Tooltip("二阶段之后用的陨石数量")]
         [Min(1)] public int meteorCountPhase2 = 5;
         [Min(1)] public int meteorDamage = 5;
-        [Tooltip("落点离玩家多远（米）。N 个落点会等角铺在这个半径的圆周上，\n" +
+        [Tooltip("散开那几颗离玩家多远（米）。N 个落点等角铺在这个半径上，\n" +
                  "相邻间距 = 2 × 这个值 × sin(180°/N)，建议 ≥ 爆炸半径 × 2 才不重叠")]
         [Min(0f)] public float meteorSpread = 3.5f;
 
@@ -619,31 +633,56 @@ namespace EchoPuzzle.Dungeon
 
             float ring = Mathf.Max(0f, meteorSpread);
 
-            // ★★ 落点绕玩家**均匀分布**，不再"随机撒在脚下" ★★
+            // ★★ 按 meteorLayout 决定摆法 ★★
             //
-            //   之前是 insideUnitCircle × 2.2 随机取点，而每颗爆炸半径 1.8 米 ——
-            //   三个圈会挤在玩家脚边糊成一个，看着像"只有一个球"，
-            //   也没法靠走位挑一个躲。
-            //
-            //   现在：把 N 个落点等角铺在半径 ring 的圆周上（整体随机转一个角度），
-            //   相邻落点间距 = 2·ring·sin(π/N)，只要它大于 2×爆炸半径就不会重叠。
+            //   原版（元气骑士）只写"在玩家附近召唤 3 颗/愤怒 5 颗 + 有明显的落点提示"，
+            //   没规定摆位，所以这里给三种，默认用最像原版手感的那种。
             float baseAngle = Random.value * Mathf.PI * 2f;
 
-            for (int i = 0; i < count; i++)
+            switch (meteorLayout)
             {
-                float a = baseAngle + i * (Mathf.PI * 2f / Mathf.Max(1, count));
+                // ---- 一颗砸玩家，其余等角散开 ----
+                case MeteorLayout.AimPlusRing:
+                {
+                    targets.Add(new Vector3(center.x, 0.4f, center.z));
 
-                // 一点点抖动，避免每轮都整齐得像钟表
-                float jitter = meteorRingJitter > 0f
-                             ? Random.Range(-meteorRingJitter, meteorRingJitter)
-                             : 0f;
+                    int rest = count - 1;
 
-                float r = Mathf.Max(0f, ring + jitter);
+                    for (int i = 0; i < rest; i++)
+                    {
+                        float a = baseAngle + i * (Mathf.PI * 2f / Mathf.Max(1, rest));
 
-                targets.Add(new Vector3(
-                    center.x + Mathf.Cos(a) * r,
-                    0.4f,
-                    center.z + Mathf.Sin(a) * r));
+                        targets.Add(PointOnRing(center, a, ring));
+                    }
+
+                    break;
+                }
+
+                // ---- 全部等角散开，中间留空 ----
+                case MeteorLayout.Ring:
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        float a = baseAngle + i * (Mathf.PI * 2f / Mathf.Max(1, count));
+
+                        targets.Add(PointOnRing(center, a, ring));
+                    }
+
+                    break;
+                }
+
+                // ---- 玩家周围随机撒点（圈容易重叠）----
+                default:
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        Vector2 off = Random.insideUnitCircle * ring;
+
+                        targets.Add(new Vector3(center.x + off.x, 0.4f, center.z + off.y));
+                    }
+
+                    break;
+                }
             }
 
             // ★ 每颗陨石独立一条协程：第 i 颗晚 i*stagger 秒起手。
@@ -653,6 +692,20 @@ namespace EchoPuzzle.Dungeon
 
             for (int i = 0; i < targets.Count; i++)
                 StartCoroutine(MeteorOneRoutine(targets[i], i * stagger));
+        }
+
+        /// <summary>圆周上的一个落点（带半径抖动）。</summary>
+        private Vector3 PointOnRing(Vector3 center, float angle, float baseRadius)
+        {
+            float jitter = meteorRingJitter > 0f
+                         ? Random.Range(-meteorRingJitter, meteorRingJitter)
+                         : 0f;
+
+            float r = Mathf.Max(0f, baseRadius + jitter);
+
+            return new Vector3(center.x + Mathf.Cos(angle) * r,
+                               0.4f,
+                               center.z + Mathf.Sin(angle) * r);
         }
 
         /// <summary>一颗陨石：先等自己的起手延迟，铺预警环，warn 秒后落地爆炸。</summary>

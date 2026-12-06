@@ -140,8 +140,12 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("二阶段之后用的陨石数量")]
         [Min(1)] public int meteorCountPhase2 = 5;
         [Min(1)] public int meteorDamage = 5;
-        [Tooltip("落点相对玩家的散布半径")]
-        [Min(0f)] public float meteorSpread = 2.2f;
+        [Tooltip("落点离玩家多远（米）。N 个落点会等角铺在这个半径的圆周上，\n" +
+                 "相邻间距 = 2 × 这个值 × sin(180°/N)，建议 ≥ 爆炸半径 × 2 才不重叠")]
+        [Min(0f)] public float meteorSpread = 3.5f;
+
+        [Tooltip("落点半径的随机抖动（米），避免每轮都像钟表一样整齐")]
+        [Min(0f)] public float meteorRingJitter = 0.35f;
         [Min(0.2f)] public float meteorBlastRadius = 1.8f;
 
         [Tooltip("预警圈收缩多久之后爆炸（秒）——玩家靠这个时间躲")]
@@ -613,11 +617,33 @@ namespace EchoPuzzle.Dungeon
 
             var targets = new List<Vector3>(count);
 
+            float ring = Mathf.Max(0f, meteorSpread);
+
+            // ★★ 落点绕玩家**均匀分布**，不再"随机撒在脚下" ★★
+            //
+            //   之前是 insideUnitCircle × 2.2 随机取点，而每颗爆炸半径 1.8 米 ——
+            //   三个圈会挤在玩家脚边糊成一个，看着像"只有一个球"，
+            //   也没法靠走位挑一个躲。
+            //
+            //   现在：把 N 个落点等角铺在半径 ring 的圆周上（整体随机转一个角度），
+            //   相邻落点间距 = 2·ring·sin(π/N)，只要它大于 2×爆炸半径就不会重叠。
+            float baseAngle = Random.value * Mathf.PI * 2f;
+
             for (int i = 0; i < count; i++)
             {
-                Vector2 off = Random.insideUnitCircle * Mathf.Max(0f, meteorSpread);
+                float a = baseAngle + i * (Mathf.PI * 2f / Mathf.Max(1, count));
 
-                targets.Add(new Vector3(center.x + off.x, 0.4f, center.z + off.y));
+                // 一点点抖动，避免每轮都整齐得像钟表
+                float jitter = meteorRingJitter > 0f
+                             ? Random.Range(-meteorRingJitter, meteorRingJitter)
+                             : 0f;
+
+                float r = Mathf.Max(0f, ring + jitter);
+
+                targets.Add(new Vector3(
+                    center.x + Mathf.Cos(a) * r,
+                    0.4f,
+                    center.z + Mathf.Sin(a) * r));
             }
 
             // ★ 每颗陨石独立一条协程：第 i 颗晚 i*stagger 秒起手。

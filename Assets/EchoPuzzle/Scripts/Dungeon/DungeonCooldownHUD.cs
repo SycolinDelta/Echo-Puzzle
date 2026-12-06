@@ -75,6 +75,11 @@ namespace EchoPuzzle.Dungeon
         private PlayerController m_Player;
         private Texture2D m_Pixel;
 
+        /// <summary>第十三周的两个新技能（Z 应急防护 / X 血蓝转换）。</summary>
+        private PlayerGuardSkill     m_Guard;
+        private PlayerBloodManaSkill m_BloodMana;
+        private PlayerHealth         m_Health;
+
         private GUIStyle m_NameStyle;
         private GUIStyle m_ValueStyle;
 
@@ -153,7 +158,86 @@ namespace EchoPuzzle.Dungeon
                      m_Player.ShoutCooldownTotal,
                      false);
 
+            // ★★ 第十三周：两个新玩家技能（Z 应急防护 / X 血蓝转换）★★
+            //
+            //   和 Alt 同一行、往左继续排，风格完全照抄（底框 / 边框 / 顶部名字 / 底部按键）。
+            //   这两个技能都没有 CD，所以格子里显示的是**状态**而不是倒计时：
+            //     Z：蹲守开 = 高亮 + “蹲守”，关 = “就绪”，蓝不够 = “蓝少”
+            //     X：血 >1 = “就绪”，否则 “血少”
+            ResolveSkillRefs();
+
+            float guardX = dodgeX - slotGap - size.x;
+            float bloodX = guardX - slotGap - size.x;
+
+            if (m_Guard != null)
+            {
+                bool canCrouch = DungeonMana.Instance != null
+                              && DungeonMana.Instance.Current > m_Guard.manaStopThreshold;
+
+                bool on = m_Guard.IsCrouching;
+
+                DrawStateSlot(new Rect(guardX, baseY, size.x, size.y),
+                              "应急防护", "Z",
+                              on, on || canCrouch,
+                              on ? "蹲守" : (canCrouch ? "就绪" : "蓝少"));
+            }
+
+            if (m_BloodMana != null && m_Health != null)
+            {
+                bool usable = m_Health.Current > m_BloodMana.convertMinHealth;
+
+                DrawStateSlot(new Rect(bloodX, baseY, size.x, size.y),
+                              "血蓝转换", "X",
+                              false, usable,
+                              usable ? "就绪" : "血少");
+            }
+
             GUI.matrix = saved;
+        }
+
+        /// <summary>
+        /// 画一个"开关型 / 状态型"技能格（没有冷却，只看开没开、能不能用）。
+        /// ★ 外观和 <see cref="DrawChargeSlot"/> 一致，只是填充逻辑换成"开启时整格泛光"。
+        /// </summary>
+        private void DrawStateSlot(Rect r, string name, string key,
+                                   bool on, bool usable, string valueText)
+        {
+            Color prev = GUI.color;
+
+            // ---- 底框 ----
+            GUI.color = backColor;
+            GUI.DrawTexture(r, m_Pixel);
+
+            // ---- 开启：整格淡亮 ----
+            if (on)
+            {
+                GUI.color = new Color(readyColor.r, readyColor.g, readyColor.b, 0.35f);
+                GUI.DrawTexture(r, m_Pixel);
+            }
+
+            // ---- 边框 ----
+            if (borderThickness > 0f)
+            {
+                GUI.color = (on || usable) ? readyColor : busyColor;
+                DrawBorder(r, Mathf.Max(1f, borderThickness));
+            }
+
+            GUI.color = prev;
+
+            // ---- 技能名 / 按键 / 状态 ----
+            GUI.Label(new Rect(r.x, r.y + 6f, r.width, 20f), name, m_NameStyle);
+            GUI.Label(new Rect(r.x, r.yMax - 22f, r.width, 18f), key, m_NameStyle);
+
+            GUI.Label(new Rect(r.x, r.y + r.height * 0.5f - 16f, r.width, 32f),
+                      valueText, m_ValueStyle);
+        }
+
+        /// <summary>两个新技能的实例（懒加载一次）。</summary>
+        private void ResolveSkillRefs()
+        {
+            if (m_Guard == null) m_Guard = FindObjectOfType<PlayerGuardSkill>();
+            if (m_BloodMana == null) m_BloodMana = FindObjectOfType<PlayerBloodManaSkill>();
+            if (m_Health == null) m_Health = FindObjectOfType<PlayerHealth>();
         }
 
         /// <summary>

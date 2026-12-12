@@ -75,6 +75,11 @@ namespace EchoPuzzle.Dungeon
         private PlayerController m_Player;
         private Texture2D m_Pixel;
 
+        /// <summary>第十三周的两个新技能（Z 应急防护 / X 血蓝转换）。</summary>
+        private PlayerGuardSkill     m_Guard;
+        private PlayerBloodManaSkill m_BloodMana;
+        private PlayerHealth         m_Health;
+
         private GUIStyle m_NameStyle;
         private GUIStyle m_ValueStyle;
 
@@ -117,35 +122,11 @@ namespace EchoPuzzle.Dungeon
 
             Vector2 size = slotSize;
 
-            // 从右往左排：声波在右，闪避在它左边
+            // 从右往左排：声波在最右，主动技能（左 Alt）在它左边
             float baseY = RefHeight - marginBottom - size.y;
 
             float shoutX = w - marginRight - size.x;
-            float dodgeX = shoutX - slotGap - size.x;
-
-            // ★★ 左 Alt 技能格：血条蹦迪（充能 0 ~ 生命上限-1）或原来的闪避（充能秒数）★★
-            var dance = DungeonHealthDanceSkill.Instance;
-
-            if (dance != null && DungeonHealthDanceSkill.IsSelected)
-            {
-                DrawChargeSlot(new Rect(dodgeX, baseY, size.x, size.y),
-                               "血条蹦迪", "Alt",
-                               dance.Charges / (float)Mathf.Max(1, dance.MaxCharges),
-                               dance.Charges, dance.MaxCharges,
-                               dance.Charges > 0,
-                               false,
-                               "0");
-            }
-            else
-            {
-                DrawChargeSlot(new Rect(dodgeX, baseY, size.x, size.y),
-                               "闪避", "Alt",
-                               m_Player.DodgeEnergy01,
-                               m_Player.DodgeEnergy,
-                               m_Player.DodgeEnergyMax,
-                               m_Player.DodgeReady,
-                               m_Player.IsDodging);
-            }
+            float skillX = shoutX - slotGap - size.x;
 
             DrawSlot(new Rect(shoutX, baseY, size.x, size.y),
                      "声波", "空格",
@@ -153,7 +134,126 @@ namespace EchoPuzzle.Dungeon
                      m_Player.ShoutCooldownTotal,
                      false);
 
+            // ★ 左 Alt 那格只画"战前准备里选中的那一个技能"
+            DrawActiveSkillSlot(new Rect(skillX, baseY, size.x, size.y));
+
             GUI.matrix = saved;
+        }
+
+        /// <summary>
+        /// 左 Alt 技能格 —— 战前准备四选一，格子里只画当前选中的那一个。
+        ///
+        ///   · 闪避     ：充能秒数（从下往上长）
+        ///   · 血条蹦迪 ：充能层数
+        ///   · 应急防护 ：蹲守开关；没开时看蓝够不够
+        ///   · 血蓝转换 ：血 > 1 且蓝没满才算就绪
+        ///
+        /// ★ 后两个没有 CD，所以格子里显示的是"状态"而不是倒计时。
+        /// </summary>
+        private void DrawActiveSkillSlot(Rect r)
+        {
+            switch (DungeonPreparation.ActiveSkill)
+            {
+                case DungeonActiveSkill.HealthDance:
+                {
+                    var dance = DungeonHealthDanceSkill.Instance;
+                    if (dance == null) return;
+
+                    DrawChargeSlot(r, "血条蹦迪", "Alt",
+                                   dance.Charges / (float)Mathf.Max(1, dance.MaxCharges),
+                                   dance.Charges, dance.MaxCharges,
+                                   dance.Charges > 0, false, "0");
+                    return;
+                }
+
+                case DungeonActiveSkill.Guard:
+                {
+                    ResolveSkillRefs();
+                    if (m_Guard == null) return;
+
+                    bool canCrouch = DungeonMana.Instance != null
+                                  && DungeonMana.Instance.Current > m_Guard.manaStopThreshold;
+
+                    bool on = m_Guard.IsCrouching;
+
+                    DrawStateSlot(r, "应急防护", "Alt",
+                                  on, on || canCrouch,
+                                  on ? "蹲守" : (canCrouch ? "就绪" : "蓝少"));
+                    return;
+                }
+
+                case DungeonActiveSkill.BloodMana:
+                {
+                    ResolveSkillRefs();
+                    if (m_BloodMana == null || m_Health == null) return;
+
+                    bool bloodOk = m_Health.Current > m_BloodMana.convertMinHealth;
+
+                    // ★ 蓝满时按 Alt 也不该生效（白掉血），所以格子上也要显示"蓝满"
+                    bool manaFull = DungeonMana.Instance != null
+                                 && DungeonMana.Instance.Current >= DungeonMana.Instance.Max - 0.001f;
+
+                    bool usable = bloodOk && !manaFull;
+
+                    string text = !bloodOk ? "血少" : (manaFull ? "蓝满" : "就绪");
+
+                    DrawStateSlot(r, "血蓝转换", "Alt", false, usable, text);
+                    return;
+                }
+            }
+
+            // ---- 默认：闪避 ----
+            DrawChargeSlot(r, "闪避", "Alt",
+                           m_Player.DodgeEnergy01,
+                           m_Player.DodgeEnergy,
+                           m_Player.DodgeEnergyMax,
+                           m_Player.DodgeReady,
+                           m_Player.IsDodging);
+        }
+
+        /// <summary>
+        /// 画一个"开关型 / 状态型"技能格（没有冷却，只看开没开、能不能用）。
+        /// ★ 外观和 <see cref="DrawChargeSlot"/> 一致，只是填充逻辑换成"开启时整格泛光"。
+        /// </summary>
+        private void DrawStateSlot(Rect r, string name, string key,
+                                   bool on, bool usable, string valueText)
+        {
+            Color prev = GUI.color;
+
+            // ---- 底框 ----
+            GUI.color = backColor;
+            GUI.DrawTexture(r, m_Pixel);
+
+            // ---- 开启：整格淡亮 ----
+            if (on)
+            {
+                GUI.color = new Color(readyColor.r, readyColor.g, readyColor.b, 0.35f);
+                GUI.DrawTexture(r, m_Pixel);
+            }
+
+            // ---- 边框 ----
+            if (borderThickness > 0f)
+            {
+                GUI.color = (on || usable) ? readyColor : busyColor;
+                DrawBorder(r, Mathf.Max(1f, borderThickness));
+            }
+
+            GUI.color = prev;
+
+            // ---- 技能名 / 按键 / 状态 ----
+            GUI.Label(new Rect(r.x, r.y + 6f, r.width, 20f), name, m_NameStyle);
+            GUI.Label(new Rect(r.x, r.yMax - 22f, r.width, 18f), key, m_NameStyle);
+
+            GUI.Label(new Rect(r.x, r.y + r.height * 0.5f - 16f, r.width, 32f),
+                      valueText, m_ValueStyle);
+        }
+
+        /// <summary>两个新技能的实例（懒加载一次）。</summary>
+        private void ResolveSkillRefs()
+        {
+            if (m_Guard == null) m_Guard = FindObjectOfType<PlayerGuardSkill>();
+            if (m_BloodMana == null) m_BloodMana = FindObjectOfType<PlayerBloodManaSkill>();
+            if (m_Health == null) m_Health = FindObjectOfType<PlayerHealth>();
         }
 
         /// <summary>

@@ -2323,12 +2323,23 @@ namespace EchoPuzzle
                 m_PrepShieldDelta--;
 
             bool isDodge = m_PrepSkill == EchoPuzzle.Dungeon.DungeonActiveSkill.Dodge;
+            bool isDance = m_PrepSkill == EchoPuzzle.Dungeon.DungeonActiveSkill.HealthDance;
+            bool isGuard = m_PrepSkill == EchoPuzzle.Dungeon.DungeonActiveSkill.Guard;
+            bool isBlood = m_PrepSkill == EchoPuzzle.Dungeon.DungeonActiveSkill.BloodMana;
+
+            const float skillRowGap = 90f;
 
             if (DrawLeftButton(isDodge ? "闪避  √" : "闪避", rightX, colW, rowY))
                 m_PrepSkill = EchoPuzzle.Dungeon.DungeonActiveSkill.Dodge;
 
-            if (DrawLeftButton(isDodge ? "血条蹦迪" : "血条蹦迪  √", rightX, colW, rowY + 100f))
+            if (DrawLeftButton(isDance ? "血条蹦迪  √" : "血条蹦迪", rightX, colW, rowY + skillRowGap))
                 m_PrepSkill = EchoPuzzle.Dungeon.DungeonActiveSkill.HealthDance;
+
+            if (DrawLeftButton(isGuard ? "应急防护  √" : "应急防护", rightX, colW, rowY + skillRowGap * 2f))
+                m_PrepSkill = EchoPuzzle.Dungeon.DungeonActiveSkill.Guard;
+
+            if (DrawLeftButton(isBlood ? "血蓝转换  √" : "血蓝转换", rightX, colW, rowY + skillRowGap * 3f))
+                m_PrepSkill = EchoPuzzle.Dungeon.DungeonActiveSkill.BloodMana;
 
             // ---- 底部：开始 / 返回 ----
             if (DrawButton("开始闯关", cx, w, 840f))
@@ -2343,6 +2354,7 @@ namespace EchoPuzzle
                 }
 
                 EchoPuzzle.Dungeon.DungeonPreparation.Configure(m_PrepShieldDelta, m_PrepSkill);
+
                 BeginDungeonRun(m_PrepBoss);
             }
 

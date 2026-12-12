@@ -866,6 +866,12 @@ namespace EchoPuzzle
             if (!GameUI.IsDungeonMode) return;
             if (!GameUI.PlayerControllable) return;
 
+            // ★ 蹲守姿态（应急防护）期间不能闪避 —— 否则等于用一个位移技能破掉"不可移动"
+            if (externalMoveLock) return;
+
+            // ★ 突刺途中不能闪避 —— 突进自己就是这段位移的接管者
+            if (m_LungeActive) return;
+
             // ★ 战前准备选了「血条蹦迪」时，左 Alt 改为释放它的主动回血，闪避不再触发
             if (EchoPuzzle.Dungeon.DungeonPreparation.IsHealthDance)
             {
@@ -876,6 +882,12 @@ namespace EchoPuzzle
                 }
                 return;
             }
+
+            // ★ 战前准备选了「应急防护」/「血蓝转换」时，左 Alt 归它们各自的组件处理，
+            //   这里直接退出，免得闪避和技能抢同一个键
+            if (EchoPuzzle.Dungeon.DungeonPreparation.ActiveSkill
+                != EchoPuzzle.Dungeon.DungeonActiveSkill.Dodge)
+                return;
 
             float now = Time.timeSinceLevelLoad;
 
@@ -903,6 +915,13 @@ namespace EchoPuzzle
                 //   ★ 0.2 加速和 0.1 固定维持是"基础 0.5s"覆盖的，
                 //     不再额外扣 —— 否则满能量只能撑 1.9s。
                 SpendDodgeEnergy(MinDodgeEnergy);
+
+                // ★ 强化突刺的窗口从这里就开 —— 不等无敌帧结束。
+                //   闪避途中只要用突刺就算强化，档位按"那一刻已消耗的充能"实时算；
+                //   用掉之后这次闪避就不再给了（后闪一次会重新开）。
+                m_ThrustEmpowerArmed = true;
+                m_ThrustEmpowerUntil = 0f;
+                m_ThrustEmpowerSpent = MinDodgeEnergy;
 
                 StartDodgeSegment(now);
 
@@ -984,6 +1003,13 @@ namespace EchoPuzzle
 
                     // 闪避结束 -> 充能累加器清零，从这一刻开始重新充能
                     m_ChargeAccum = 0f;
+
+                    // ★ 闪避结束 -> 把这次一共花掉的充能定型，窗口再保留 1s。
+                    //   （窗口在按下闪避时就开了，这里只是"冻结档位 + 插上截止时刻"）
+                    ArmThrustEmpower(MinDodgeEnergy + m_DodgeHoldExtend, now);
+
+                    // 强化窗口内再闪一次？窗口从那一刻重新开、档位重新从 0.5s 起算，
+                    // 旧窗口的截止时刻被清掉（后闪的这次说了算）
                 }
 
                 if (!ghost) ApplyDodgeAlpha(false);
@@ -1175,8 +1201,39 @@ namespace EchoPuzzle
         /// <summary>当前输入对应的世界移动方向（没有输入时用玩家正面）。</summary>
         private Vector3 CurrentMoveDirection()
         {
+            // ★ 蹲守姿态：不接受移动输入
+            if (externalMoveLock) return Vector3.zero;
+
             float h = -Input.GetAxisRaw("Horizontal");
-            float v = Input.GetAxisRaw("Vertical");
+            float v =  Input.GetAxisRaw("Vertical");
+
+            if (TryBuildWorldDirection(h, v, out Vector3 dir)) return dir;
+
+            // 没按方向键 -> 玩家正面
+            dir = transform.forward;
+            dir.y = 0f;
+
+            return dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.forward;
+        }
+
+        /// <summary>
+        /// 方向键（WASD）此刻对应的世界方向；一个方向键都没按时返回 false。
+        /// （突刺落点的 8 分区取点用这个当"正上/左上/左..."的基准）
+        /// </summary>
+        public bool TryGetMoveInputWorldDirection(out Vector3 dir)
+        {
+            float h = -Input.GetAxisRaw("Horizontal");
+            float v =  Input.GetAxisRaw("Vertical");
+
+            return TryBuildWorldDirection(h, v, out dir);
+        }
+
+        /// <summary>把一组 (水平, 竖直) 输入换算成以摄像机朝向为基准的世界方向。</summary>
+        private bool TryBuildWorldDirection(float h, float v, out Vector3 dir)
+        {
+            dir = Vector3.zero;
+
+            if (Mathf.Abs(h) < 0.01f && Mathf.Abs(v) < 0.01f) return false;
 
             Vector3 fwd;
 
@@ -1196,14 +1253,14 @@ namespace EchoPuzzle
 
             Vector3 right = Vector3.Cross(fwd, Vector3.up).normalized;
 
-            Vector3 dir = fwd * v + right * h;
-
-            if (dir.sqrMagnitude < 1e-6f)
-                dir = transform.forward;
-
+            dir = fwd * v + right * h;
             dir.y = 0f;
 
-            return dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.forward;
+            if (dir.sqrMagnitude < 1e-6f) return false;
+
+            dir.Normalize();
+
+            return true;
         }
 
         // ------------------------------------------------------------------ 闪避的半透明
@@ -1452,6 +1509,12 @@ namespace EchoPuzzle
         [Tooltip("闪避按键")]
         public KeyCode dungeonDodgeKey = KeyCode.LeftAlt;
 
+        /// <summary>
+        /// 外部锁定移动（玩家技能用）。true = 这一帧不接受移动输入。
+        /// ★ 目前给「应急防护」的蹲守姿态用：蹲守时不可移动。
+        /// </summary>
+        [System.NonSerialized] public bool externalMoveLock;
+
         // ---------------------------------------------------------------- 冲刺 / 潜行
 
         [Header("冲刺 / 潜行")]
@@ -1647,6 +1710,12 @@ namespace EchoPuzzle
             m_DodgeEnergy = DodgeEnergyMax;   // 属性，走 Inspector 上的 maxDodgeEnergy
             m_ChargeAccum = 0f;
 
+            // 换层 / 重开局：强化突刺的窗口一并清掉
+            ConsumeThrustEmpower();
+
+            // 换层 / 重开局：突刺攒的"伤害换充能"也清零，别带进下一层
+            m_ThrustDamageAccum = 0f;
+
             // 正在闪避的话，直接结束（并恢复材质）
             if (IsDodging)
             {
@@ -1657,12 +1726,405 @@ namespace EchoPuzzle
 
                 ExitDodgeVisual();
             }
+
+            // 正在突刺的话也一并收掉：换层 / 重开局时玩家不该被卡在突进状态里
+            if (m_LungeActive) CancelLunge();
         }
         /// <summary>空格冷却总量。</summary>
         public float ShoutCooldownTotal => Mathf.Max(0.01f, dungeonShoutCooldown);
 
         /// <summary>闪避结束时刻。</summary>
         private float m_DodgeUntil;
+
+        // ------------------------------------------------------------------ 突刺（闪避被动的位移段）
+
+        [Header("突刺（闪避被动）")]
+        [Tooltip("突刺结束后的无敌帧时长（秒）。0 = 不给无敌")]
+        [Min(0f)] public float thrustInvincibleSeconds = 0f;
+
+        // ------------------------------------------------------------------ 闪避强化突刺
+
+        [Tooltip("闪避结束后，强化状态再多保留多久（秒）。窗口本身从按下闪避那一刻就开始了")]
+        [Min(0f)] public float thrustEmpowerSeconds = 1f;
+
+        /// <summary>
+        /// 突刺换充能：每累计「当前层数普通怪基础生命 × 这个倍率」的伤害兑 1 份充能。
+        ///
+        /// ★★ 这里必须是 **const**，不能是 public 字段 ★★
+        ///   原来它是 `public float thrustDamageChargeMul = ...`，问题是：
+        ///   这个字段第一次出现在脚本里时默认值是 0.5，场景/预制体里的 PlayerController
+        ///   实例从此就带着 0.5 这一份自己的值；之后我把源码默认值改成 0.1、0.2，
+        ///   只影响"以后新挂上去的组件"，**场景里已经存在的那个实例一直是 0.5**。
+        ///   结果就是：代码里看着是 0.2，实战阈值一直是 24 × 1 × 0.5 = 12，
+        ///   一只 24 血的怪只能兑 2 份 = 0.2，加上自动回复就正好是实测的 0.3。
+        ///   改成 const 后没有任何序列化数据能覆盖它，改了就是改了。
+        /// </summary>
+        private const float ThrustDamageChargeMul = 0.2f;
+
+        /// <summary>上面每一份伤害换多少秒充能。同处理由，用 const 防止被旧序列化值压住。</summary>
+        private const float ThrustDamageChargeGain = 0.1f;
+
+        /// <summary>只有充能值小于等于这个数时，突刺伤害才参与换充能。同处理由，用 const。</summary>
+        private const float ThrustDamageChargeThreshold = 0.4f;
+
+        /// <summary>突刺累计造成的伤害（够一份就换充能并扣掉）。</summary>
+        private float m_ThrustDamageAccum;
+
+        /// <summary>这次强化是否还没被用掉（按下闪避那一刻置 true，用掉 / 换层时清掉）。</summary>
+        private bool m_ThrustEmpowerArmed;
+
+        /// <summary>强化窗口的失效时刻（闪避结束那一刻 = 结束时刻 + thrustEmpowerSeconds）。</summary>
+        private float m_ThrustEmpowerUntil;
+
+        /// <summary>闪避结束后定型的"这次一共花了多少充能"（闪避途中是实时算的）。</summary>
+        private float m_ThrustEmpowerSpent;
+
+        /// <summary>突进中（位移完全由 HandleLungeStep 接管，不走 HandleMove 的常规移动）。</summary>
+        private bool m_LungeActive;
+
+        /// <summary>突进的拐点（怪物中心，水平面）。</summary>
+        private Vector3 m_LungeWaypoint;
+
+        /// <summary>突进的终点（怪物附近随机出来的落点）。</summary>
+        private Vector3 m_LungeTarget;
+
+        /// <summary>是否已经走过拐点（走过之后目标换成 m_LungeTarget）。</summary>
+        private bool m_LungeWaypointDone;
+
+        /// <summary>突进速度（米/秒）。</summary>
+        private float m_LungeSpeed = 30f;
+
+        /// <summary>本次突进已经走过多远（米）。</summary>
+        private float m_LungeTraveled;
+
+        /// <summary>本次突进允许穿墙的距离（米，从起点算起；超出之后就吃碰撞）。</summary>
+        private float m_LungeWallPass;
+
+        /// <summary>当前是否还处在"能穿墙"的那段距离里。</summary>
+        private bool m_LungeThroughWall;
+
+        /// <summary>是否正在突进。</summary>
+        public bool IsLunging => m_LungeActive;
+
+        /// <summary>
+        /// 开始一次突进。
+        ///
+        /// ★ 路径是折线：起点 → 拐点（怪物中心）→ 终点（落点）。
+        /// ★ 从起点算起的前 wallPassDistance 米**穿过墙体**（直接改 transform，
+        ///   期间临时关掉 CharacterController 避免被顶回来）；之后走
+        ///   CharacterController.Move，撞墙即停。
+        /// ★ wallPassDistance 由调用方按"玩家→怪物"与"怪物→理想落点"的长度比例算出来，
+        ///   所以落点带随机偏移时，能穿墙的那段也跟着按比例伸缩。
+        /// </summary>
+        public void BeginLunge(Vector3 waypoint, Vector3 target, float speed, float wallPassDistance)
+        {
+            Vector3 p = transform.position;
+
+            m_LungeActive       = true;
+            m_LungeWaypoint     = new Vector3(waypoint.x, p.y, waypoint.z);
+            m_LungeTarget       = new Vector3(target.x, p.y, target.z);
+            m_LungeWaypointDone = false;
+            m_LungeSpeed        = Mathf.Max(1f, speed);
+            m_LungeTraveled     = 0f;
+            m_LungeWallPass     = Mathf.Max(0f, wallPassDistance);
+            m_LungeThroughWall  = m_LungeWallPass > 0.0001f;
+
+            m_HorizontalVelocity = Vector3.zero;
+            m_VerticalVelocity   = 0f;
+        }
+
+        /// <summary>立刻终止突进（被打断 / 场景重置时用）。不给无敌帧、不动视觉。</summary>
+        public void CancelLunge()
+        {
+            m_LungeActive        = false;
+            m_LungeThroughWall   = false;
+            m_HorizontalVelocity = Vector3.zero;
+        }
+
+        /// <summary>
+        /// 由突刺系统在"突刺中再突一次"时调用：当场按正常结束收尾
+        /// （停下 + 0.1s 无敌帧 + 变淡），随后调用方会立刻 BeginLunge 新的一次。
+        /// </summary>
+        public void EndLungeNow()
+        {
+            if (m_LungeActive) EndLunge();
+        }
+
+        // ------------------------------------------------------------------ 闪避强化突刺（对外接口）
+
+        /// <summary>
+        /// 当前是否处于"强化突刺"状态。
+        ///
+        /// ★ 窗口从**按下闪避那一刻**开始，整段闪避都算；
+        ///   闪避结束后再保留 <see cref="thrustEmpowerSeconds"/>（1s）。
+        /// ★ 窗口里只要还没用掉就一直有效，第一次突刺用掉就没了。
+        /// </summary>
+        public bool ThrustEmpowered
+            => m_ThrustEmpowerArmed
+               && (m_DodgeCharging || Time.timeSinceLevelLoad <= m_ThrustEmpowerUntil);
+
+        /// <summary>
+        /// 这次强化突刺的附加伤害百分比（没强化时为 0）。
+        ///
+        /// ★ 闪避途中按"此刻已经花掉的充能"实时计算：
+        ///   一边长按一边突，消耗到 0.7s 时突就是 0.7s 档；
+        ///   点按至少消耗 0.5s，所以最低从 0.5s 档（10%）起。
+        /// ★ 闪避结束后消耗量定型，用定型值。
+        /// </summary>
+        public float ThrustEmpowerPercent
+            => ThrustEmpowered
+               ? EmpowerPercentForSpent(SpentForThrustEmpower)
+               : 0f;
+
+        /// <summary>算档位用的"已消耗充能"：闪避中实时算，闪避后取定型值。</summary>
+        private float SpentForThrustEmpower
+            => m_DodgeCharging
+               ? MinDodgeEnergy + m_DodgeHoldExtend
+               : m_ThrustEmpowerSpent;
+
+        /// <summary>用掉这次强化（突刺成功放出后由武器调用）。</summary>
+        public void ConsumeThrustEmpower()
+        {
+            m_ThrustEmpowerArmed = false;
+            m_ThrustEmpowerUntil = 0f;
+            m_ThrustEmpowerSpent = 0f;
+        }
+
+        /// <summary>加充能（目前只有"突刺造成伤害"这一条来源）。</summary>
+        private void AddDodgeEnergy(float seconds)
+        {
+            if (seconds <= 0f) return;
+            if (!GameUI.IsDungeonMode) return;
+
+            SetDodgeEnergy(m_DodgeEnergy + seconds);
+        }
+
+        /// <summary>
+        /// 突刺造成伤害后调一次（由 DungeonWeapon.ThrustRoutine 按真实掉血量发）。
+        ///
+        /// ★ 门禁：充能 &gt; ThrustDamageChargeThreshold（0.4）时，这一刀不参与，直接返回。
+        /// ★ 规则：每累计造成「当前层数普通怪基础生命 × ThrustDamageChargeMul（0.2）」的伤害，
+        ///   回 ThrustDamageChargeGain（0.1s）充能；攒够几份兑几份，但**兑到充能超过 0.4 就停**
+        ///   （即一次结算最多把充能顶到 0.5），剩余份额留在累计器里等下一次。
+        /// ★ 累计器是"一份一份扣"的：每兑一份 `-= cost`，**不会一次性清空**；
+        ///   只有换层/重开局的 ResetDungeonCooldowns 才会清零。
+        /// ★ 只认"这一刀真实扣掉的怪物血量"：overkill 不算；
+        ///   怪物的血如果是被别的来源（血条蹦迪的追加伤害、应急防护的冲击波等）打掉的，也不计入这里。
+        /// </summary>
+        /// <param name="amount">这一下实际扣掉的怪物血量（overkill 已扣掉）</param>
+        public void NotifyThrustDamageDealt(float amount)
+        {
+            if (!GameUI.IsDungeonMode) return;
+            if (amount <= 0f) return;
+
+            float threshold = ThrustDamageChargeThreshold;
+
+            float cost = Mathf.Max(1f,
+                Dungeon.DungeonHealthDanceSkill.NormalMonsterBaseHealth
+                * Dungeon.DungeonBuffState.StageScale
+                * ThrustDamageChargeMul);
+
+            // ★ 充能已经高于 0.4：这一刀不参与
+            if (m_DodgeEnergy > threshold) return;
+
+            m_ThrustDamageAccum += amount;
+
+            while (m_ThrustDamageAccum >= cost)
+            {
+                m_ThrustDamageAccum -= cost;
+                AddDodgeEnergy(ThrustDamageChargeGain);
+
+                // ★ 兑到越过 0.4 就停（一次结算最多 0.5）
+                if (m_DodgeEnergy > threshold) break;
+            }
+        }
+
+        /// <summary>
+        /// 开一次强化窗口（闪避结束那一刻调）。
+        /// ★ 只把"这次一共花了多少充能"定型 + 把截止时刻推到 now + thrustEmpowerSeconds；
+        ///   没被用掉才推，用掉了就保持关闭（后一次闪避会重新开）。
+        /// </summary>
+        private void ArmThrustEmpower(float spent, float now)
+        {
+            if (!m_ThrustEmpowerArmed) return;
+
+            m_ThrustEmpowerSpent = spent;
+            m_ThrustEmpowerUntil = now + Mathf.Max(0f, thrustEmpowerSeconds);
+        }
+
+        /// <summary>
+        /// 消耗充能 -> 强化突刺附加伤害百分比。
+        ///
+        ///   0.5s          -> 10%
+        ///   0.6~1.0s      -> 14% ~ 30%（每多 0.1s +4%）
+        ///   1.1~1.5s      -> 36% ~ 60%（每多 0.1s +6%）
+        ///   1.6~2.0s      -> 68% ~ 100%（每多 0.1s +8%）
+        /// </summary>
+        public static float EmpowerPercentForSpent(float spent)
+        {
+            // 充能是 0.1s 一档的，先对齐到最近的档位，避免浮点误差跳到隔壁
+            // （表本身只覆盖 0.5 ~ 2.0s，超出的部分夹到端点）
+            float step = 0.1f;
+            float t    = Mathf.Clamp(Mathf.Round(spent / step) * step, 0.5f, 2.0f);
+
+            if (t < 0.55f) return 0.10f;     // 0.5s：一次性消耗的最低档
+
+            if (t < 1.05f)
+            {
+                int s = Mathf.Clamp(Mathf.RoundToInt((t - 0.6f) / step), 0, 4);
+                return 0.14f + 0.04f * s;
+            }
+
+            if (t < 1.55f)
+            {
+                int s = Mathf.Clamp(Mathf.RoundToInt((t - 1.1f) / step), 0, 4);
+                return 0.36f + 0.06f * s;
+            }
+
+            int k = Mathf.Clamp(Mathf.RoundToInt((t - 1.6f) / step), 0, 4);
+            return 0.68f + 0.08f * k;
+        }
+
+        /// <summary>
+        /// 突进正常结束（走完 / 撞墙）：停下 → 给一小段无敌帧 → 玩家变淡。
+        /// </summary>
+        private void EndLunge()
+        {
+            m_LungeActive        = false;
+            m_LungeThroughWall   = false;
+            m_HorizontalVelocity = Vector3.zero;
+
+            if (thrustInvincibleSeconds <= 0f) return;
+
+            if (m_CachedHealth == null) m_CachedHealth = FindObjectOfType<Dungeon.PlayerHealth>();
+            if (m_CachedHealth == null) return;
+
+            // 和闪避同一套：GrantInvincibility 同时会开"幽灵无敌"，
+            // 玩家的半透明材质由 HandleDungeonDodge 里那套同步逻辑接管。
+            m_CachedHealth.GrantInvincibility(thrustInvincibleSeconds);
+
+            ApplyDodgeAlpha(true);
+        }
+
+        /// <summary>
+        /// 突进的每帧位移。返回前不执行常规移动、重力与转向。
+        /// </summary>
+        private void HandleLungeStep()
+        {
+            m_VerticalVelocity = 0f;
+
+            float step = m_LungeSpeed * Time.deltaTime;
+
+            // ---- 1) 先走完"能穿墙"的那段距离（可能停在半路，不一定是整段折线）----
+            if (m_LungeThroughWall)
+            {
+                float allow = Mathf.Min(step, Mathf.Max(0f, m_LungeWallPass - m_LungeTraveled));
+
+                if (allow > 0.0001f)
+                {
+                    float used = MoveThroughWall(allow);
+
+                    m_LungeTraveled += used;
+                    step            -= used;
+
+                    if (m_LungeTraveled >= m_LungeWallPass - 0.0001f) m_LungeThroughWall = false;
+                }
+                else
+                {
+                    m_LungeThroughWall = false;
+                }
+
+                if (step <= 0.0001f) return;
+            }
+
+            // ---- 2) 剩下的距离走正常碰撞 ----
+            Vector3 pos = transform.position;
+
+            Vector3 flat = (m_LungeWaypointDone ? m_LungeTarget : m_LungeWaypoint) - pos;
+            flat.y = 0f;
+
+            float remain = flat.magnitude;
+
+            if (remain <= 0.0001f)
+            {
+                // 到了拐点就换目标，下一帧继续；到终点则收工
+                if (!m_LungeWaypointDone) m_LungeWaypointDone = true;
+                else EndLunge();
+
+                return;
+            }
+
+            Vector3 dir  = flat / remain;
+            float   want = Mathf.Min(step, remain);
+
+            Vector3 before = transform.position;
+            m_Controller.Move(dir * want);
+            Vector3 after = transform.position;
+
+            FaceLungeDirection(dir);
+
+            float moved = new Vector2(after.x - before.x, after.z - before.z).magnitude;
+
+            m_LungeTraveled += moved;
+
+            // 撞墙：想走 want，实际几乎没动
+            if (moved < want * 0.5f) { EndLunge(); return; }
+
+            Vector3 goal = m_LungeWaypointDone ? m_LungeTarget : m_LungeWaypoint;
+
+            if (new Vector2(after.x - goal.x, after.z - goal.z).magnitude <= 0.05f)
+            {
+                if (!m_LungeWaypointDone) m_LungeWaypointDone = true;
+                else EndLunge();
+            }
+        }
+
+        /// <summary>
+        /// 穿墙位移：临时关掉 CharacterController，直接改 transform。
+        /// 返回实际走了多远（米）。
+        /// </summary>
+        private float MoveThroughWall(float distance)
+        {
+            Vector3 pos = transform.position;
+
+            Vector3 flat = (m_LungeWaypointDone ? m_LungeTarget : m_LungeWaypoint) - pos;
+            flat.y = 0f;
+
+            float remain = flat.magnitude;
+
+            if (remain <= 0.0001f)
+            {
+                if (!m_LungeWaypointDone) m_LungeWaypointDone = true;
+                return 0f;
+            }
+
+            Vector3 dir   = flat / remain;
+            float   moved = Mathf.Min(distance, remain);
+
+            Vector3 next = pos + dir * moved;
+            next.y = pos.y;
+
+            bool hadController = m_Controller != null && m_Controller.enabled;
+
+            if (hadController) m_Controller.enabled = false;
+            transform.position = next;
+            if (hadController) m_Controller.enabled = true;
+
+            FaceLungeDirection(dir);
+
+            if (moved >= remain - 0.0001f && !m_LungeWaypointDone) m_LungeWaypointDone = true;
+
+            return moved;
+        }
+
+        /// <summary>突进期间朝向直接对准突进方向（不插值，避免"飘"）。</summary>
+        private void FaceLungeDirection(Vector3 dir)
+        {
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.0001f) return;
+
+            transform.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+        }
 
         /// <summary>本次闪避已经延长了多少秒（0 = 单击）。</summary>
         private float m_DodgeHoldExtend;
@@ -2001,6 +2463,13 @@ namespace EchoPuzzle
 
         private void HandleMove()
         {
+            // ★ 突刺（闪避被动）：位移整段交给突进逻辑，不吃输入、不吃闪避曲线
+            if (m_LungeActive)
+            {
+                HandleLungeStep();
+                return;
+            }
+
             bool wantRun   = ReadSprintState();
             bool wantSneak = ReadSneakState();
 
@@ -2087,6 +2556,16 @@ namespace EchoPuzzle
 
             float h = Input.GetAxisRaw("Horizontal");
             float v = Input.GetAxisRaw("Vertical");
+
+            // ★ 蹲守姿态（应急防护）：不接受移动输入
+            //
+            //   ★ 注意：`CurrentMoveDirection()` 里那个锁只管"朝向/其它模式"，
+            //     地牢模式真正的位移是在这里算的，所以两处都要挡。
+            if (externalMoveLock)
+            {
+                h = 0f;
+                v = 0f;
+            }
 
             // 左右方向与直觉相反，所以把水平轴取反。前后（v）不动。
             h = -h;

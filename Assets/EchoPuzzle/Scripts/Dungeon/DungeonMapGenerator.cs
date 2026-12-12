@@ -2212,7 +2212,6 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
                 DebugForceShopRoom  = !DebugForceShopRoom;
                 debugForceShopRoom  = DebugForceShopRoom;
 
-                Debug.Log($"[调试] 出生房必定带商店 = {DebugForceShopRoom}，正在重建地图…");
 
                 RestartDungeonMap();
             }
@@ -2747,8 +2746,6 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             //   同一块里的所有商店格共用一份库存（卖一样的东西）。
             zone.roomKey = new Vector2Int(x / ModuleSize, z / ModuleSize);
 
-            Debug.Log($"[商店] 本层商店格：格子坐标 ({x}, {z})，房间 ({zone.roomKey.x},{zone.roomKey.y})，" +
-                      $"世界坐标 ({x * cellSize:F1}, 1, {z * cellSize:F1})");
         }
 
         private void SpawnNextStage(int x, int z)
@@ -2866,7 +2863,6 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
                 sb.AppendLine(line.ToString());
             }
 
-            Debug.Log(sb.ToString());
         }
 #endif
     }

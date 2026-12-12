@@ -240,8 +240,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   intervalMin: 2
   intervalMax: 4
-  phase2IntervalScale: 0.9
-  minGapBetweenCasts: 0.45
+  phase2IntervalScale: 1
+  minGapBetweenCasts: 0
   enablePoison: 1
   enableNeedle: 1
   enableSpiral: 1
@@ -254,13 +254,6 @@ MonoBehaviour:
   intervalMulRain: 0.5
   intervalMulPull: 2
   intervalMulCluster: 2
-  windowPoison: 0.5
-  windowNeedle: 0.7
-  windowSpiral: 6
-  windowRain: 0.9
-  windowPull: 0.9
-  windowCluster: 1.3
-  busyWindowScale: 1
   phase2Threshold: 0.6666667
   phase3Threshold: 0.33333334
   phase2ManaGift: 80
@@ -273,16 +266,18 @@ MonoBehaviour:
   needleRadius: 0.5
   needleSpreadAngle: 360
   spiralArms: 4
-  spiralStep: 0.17
+  spiralStep: 0.2
   spiralSeconds: 6
   spiralDamage: 2
   spiralSpeed: 7
+  enableSpiralLock: 1
+  spiralLockEveryTicks: 4
   rainCount: 12
   rainDamage: 1
-  rainSpeedStart: 10
+  rainSpeedStart: 15
   rainSpeedEnd: 1
   rainSpeedRampSeconds: 1
-  rainLifeSeconds: 5
+  rainLifeSeconds: 3
   poisonRadius: 3.2
   poisonSeconds: 5
   poisonTickDamage: 2
@@ -297,9 +292,16 @@ MonoBehaviour:
   p2TrailMaxLength: 8
   p2TrailSpacing: -1
   p2TrailSpeed: -1
+  phase3Move: 1
+  phase3WanderRadius: 12
+  phase3SightPause: {x: 1, y: 4}
+  phase3ArriveRadius: 0.35
   spikeDamage: 4
   spikeSpeed: 9
-  spikeSplitInterval: 0.3
+  spikeLifetime: 20
+  spikeSplitInterval: 0.4
+  spikeBubbleSpeedStart: 5
+  phase3WallBounces: 2
   pullSeconds: 0.1
   pullStrength: 6
   pullInvincibleSeconds: 1
@@ -309,7 +311,6 @@ MonoBehaviour:
   pullRingShrinkSpeed: 20
   pullRingColor: {r: 1, g: 0.1, b: 0.1, a: 1}
   fireHeight: 1.8
-  debugLog: 1
 --- !u!114 &5775496562960546413
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -344,8 +345,12 @@ MonoBehaviour:
   bossBarTopPixels: 50
   bossBarAlpha: 0.5
   bossBarAlwaysVisible: 1
+  bossBarFadeInSeconds: 0.6
   bossBarThickness: 26
   bossIconGap: 16
+  bossOffscreenMarker: 1
+  bossOffscreenMarkerSize: 24
+  bossOffscreenMarkerMargin: 48
   holdSeconds: 3
   fadeInSeconds: 0.5
   fadeOutSeconds: 0.5

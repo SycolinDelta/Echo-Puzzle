@@ -837,19 +837,19 @@ namespace EchoPuzzle.Dungeon
 
         // ★★ 三条独立的层数增长曲线（第 1 层都是 ×1.0）★★
         //
-        //   需求："回蓝增长改为每层 ×1.2；手刀伤害增长改为每层 ×1.1。"
+        //   需求："回蓝增长改为每层 ×1.2；手刀伤害改为每层 ×1.15。"
         //          （怪物血量仍是 ×1.25）
         //
         //   · StageScale     —— 怪物血量（以及所有"按怪物血量比例"算的东西，
         //                       比如血条蹦迪的附加伤害），每层 ×1.25
         //   · ManaStageScale —— 击杀回蓝 / boss 阶段与击杀回蓝，每层 ×1.2
-        //   · HandBladeScale —— 手刀伤害，每层 ×1.1
+        //   · HandBladeScale —— 手刀伤害，每层 ×1.15（越往下走越强）
         //
         //   ★ 三者必须分开：以前只有一个 1.25，改一个数就会把血量、回蓝、手刀一起拽走。
 
         public const float StageScalePerFloor     = 1.25f;
         public const float ManaScalePerFloor      = 1.2f;
-        public const float HandBladeScalePerFloor = 1.1f;
+        public const float HandBladeScalePerFloor = 1.15f;
 
         public static float StageScale     => s_StageScale;
         public static float ManaStageScale => s_ManaStageScale;

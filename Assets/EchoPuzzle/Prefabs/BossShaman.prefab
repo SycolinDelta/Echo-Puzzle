@@ -235,81 +235,58 @@ MonoBehaviour:
   m_GameObject: {fileID: 969449437480171860}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 521266827a5cbe14aa6dd3473179fc9a, type: 3}
+  m_Script: {fileID: 11500000, guid: d06127d4a0590ae4eb76c5251249c2fb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   intervalMin: 2
   intervalMax: 4
-  phase2IntervalScale: 0.9
-  minGapBetweenCasts: 0.45
-  enablePoison: 1
-  enableNeedle: 1
-  enableSpiral: 1
-  enableRain: 1
-  enablePull: 1
-  enableCluster: 1
-  intervalMulPoison: 2
-  intervalMulNeedle: 2
-  intervalMulSpiral: 1
-  intervalMulRain: 0.5
-  intervalMulPull: 2
-  intervalMulCluster: 2
-  windowPoison: 0.5
-  windowNeedle: 0.7
-  windowSpiral: 6
-  windowRain: 0.9
-  windowPull: 0.9
-  windowCluster: 1.3
-  busyWindowScale: 1
+  phase2IntervalScale: 1
+  minGapBetweenCasts: 0
+  enableLavaMissile: 1
+  enableSplitOrb: 1
+  enableGuardOrbs: 1
+  enableMeteor: 1
+  intervalMulLavaMissile: 2
+  intervalMulGuardOrbs: 2
+  intervalMulMeteor: 2.5
   phase2Threshold: 0.6666667
   phase3Threshold: 0.33333334
-  phase2ManaGift: 80
+  phaseManaGift: 80
   phaseHealRatio: 0.33333334
   manaReward: 80
   goldReward: 60
-  needleCount: 21
-  needleDamage: 4
-  needleSpeed: 10
-  needleRadius: 0.5
-  needleSpreadAngle: 360
-  spiralArms: 4
-  spiralStep: 0.17
-  spiralSeconds: 6
-  spiralDamage: 2
-  spiralSpeed: 7
-  rainCount: 12
-  rainDamage: 1
-  rainSpeedStart: 10
-  rainSpeedEnd: 1
-  rainSpeedRampSeconds: 1
-  rainLifeSeconds: 5
-  poisonRadius: 3.2
-  poisonSeconds: 5
-  poisonTickDamage: 2
-  poisonGrowPerSecondPhase2: 0.3
-  poisonAlpha: 0.2
-  p2TrailRaysPerBurst: -1
-  p2TrailEmitInterval: -1
-  p2TrailInitialAlpha: -1
-  p2TrailWidth: -1
-  p2TrailBodyFadeSpeed: -1
-  p2TrailHeadFadeSpeed: -1
-  p2TrailMaxLength: 8
-  p2TrailSpacing: -1
-  p2TrailSpeed: -1
-  spikeDamage: 4
-  spikeSpeed: 9
-  spikeSplitInterval: 0.3
-  pullSeconds: 0.1
-  pullStrength: 6
-  pullInvincibleSeconds: 1
-  pullRingInner: 12
-  pullRingOuter: 14
-  pullRingAlpha: 0.3
-  pullRingShrinkSpeed: 20
-  pullRingColor: {r: 1, g: 0.1, b: 0.1, a: 1}
+  wanderRadius: 12
+  arriveRadius: 0.35
+  sightPause: {x: 1, y: 4}
+  lavaCount: 12
+  lavaDamage: 4
+  lavaSpeed: 8
+  lavaSplitDelay: 1.2
+  lavaSplitCount: 7
+  lavaSplitDamage: 2
+  lavaSplitSpeed: 8
+  lavaSplitAngle: 15
+  orbDamage: 3
+  orbSpeed: 10
+  orbCloneInterval: 0.7
+  orbBarDamage: 1
+  orbBarSpeed: 6
+  orbBarBursts: 15
+  orbBarInterval: 0.6
+  guardOrbCount: 2
+  guardOrbDamage: 2
+  guardOrbSeconds: 5
+  guardOrbRadius: 3
+  guardOrbTurnSeconds: 6
+  meteorCount: 3
+  meteorCountPhase2: 4
+  meteorColor: {r: 1, g: 0.42, b: 0.15, a: 1}
+  meteorDamage: 4
+  meteorSpread: 2.5
+  meteorBlastRadius: 3.5
+  meteorWarnSeconds: 3
+  meteorStaggerSeconds: 0.6
   fireHeight: 1.8
-  debugLog: 1
 --- !u!114 &5775496562960546413
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -344,8 +321,12 @@ MonoBehaviour:
   bossBarTopPixels: 50
   bossBarAlpha: 0.5
   bossBarAlwaysVisible: 1
+  bossBarFadeInSeconds: 0.6
   bossBarThickness: 26
   bossIconGap: 16
+  bossOffscreenMarker: 1
+  bossOffscreenMarkerSize: 24
+  bossOffscreenMarkerMargin: 48
   holdSeconds: 3
   fadeInSeconds: 0.5
   fadeOutSeconds: 0.5

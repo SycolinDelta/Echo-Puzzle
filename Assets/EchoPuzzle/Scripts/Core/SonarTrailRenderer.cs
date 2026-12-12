@@ -426,6 +426,14 @@ namespace EchoPuzzle
                 //     · 怪物的变色球  -> sneakOnly = true （只有潜行才有红线）
                 //     · 触发区        -> sneakOnly = false（任何声波都有竖线）
                 if (sneakOnly && !tr.isSneak) continue;
+
+                // ★★ ignoreMonster 的光带不能当"照亮源" ★★
+                //
+                //   典型就是溅血光带（BloodSplashSonar）：它本身就是一次打击特效，
+                //   纯红、亮度满、还带 isSneak。如果让它参与波前判定，
+                //   怪物子弹和变色球就会在玩家中弹那一下被"照亮"—— 那不是声波。
+                if (tr.ignoreMonster) continue;
+
                 if (tr.initAlpha <= 0f) continue;
 
                 float sndSpd    = Mathf.Max(0.01f, tr.speed);

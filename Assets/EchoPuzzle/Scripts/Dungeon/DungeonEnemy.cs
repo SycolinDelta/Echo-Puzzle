@@ -66,7 +66,7 @@ namespace EchoPuzzle.Dungeon
 
 
         [Tooltip("每次齐射发射几颗子弹")]
-        [Range(1, 12)] public int bulletsPerVolley = 7;
+        [Range(1, 12)] public int bulletsPerVolley = 5;
 
         [Tooltip("子弹飞行速度（米/秒）")]
         [Min(1f)] public float bulletSpeed = 10f;
@@ -81,7 +81,7 @@ namespace EchoPuzzle.Dungeon
         public Color bulletColor = new Color(1f, 0f, 0f, 1f);
 
         [Tooltip("齐射的水平散布角度（度）。0 = 全部瞄同一点")]
-        [Range(0f, 60f)] public float bulletSpreadDegrees = 15f;
+        [Range(0f, 60f)] public float bulletSpreadDegrees = 25f;
 
         [Tooltip("同一波子弹之间的发射间隔（秒）。0 = 同时发射")]
         [Min(0f)] public float volleyStagger = 0.15f;
@@ -539,7 +539,25 @@ namespace EchoPuzzle.Dungeon
 
                 Vector3 want = self + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * r;
 
-                if (!NavMesh.SamplePosition(want, out NavMeshHit hit, 2f, filter))
+                // ★★ 采样点必须先把高度压到 Net 面所在平面 ★★
+                //
+                //   self 是**球心**，身上带着悬浮高度：普通怪 y ≈ 2.31（floatHeight 2），
+                //   boss y = 4.000（floatHeight 4 且 dungeonPinHeight 把竖直钉死）。
+                //   而脚下那张网在 y ≈ 0.55，SamplePosition 的 maxDistance 是**三维**距离：
+                //     · 普通怪 2.310 - 0.550 = 1.760 < 2  -> 勉强能采到
+                //     · boss   4.000 - 0.550 = 3.450 > 2  -> **每一次都采不到**
+                //
+                //   一旦采不到，16 次全 continue，放宽条件再来 16 次还是全失败，
+                //   于是 BeginSightSpotMove 退回 BeginApproach ——
+                //   而 BeginApproach 的目标就是玩家的快照点，
+                //   表现成"boss 始终朝玩家方向跑、贴到 3 米处"。
+                //
+                //   所以查询点先往下压 floatHeight（和 PuzzleMonster 里
+                //   "探不到地面就 pos.y -= floatHeight" 是同一套口径）：
+                //   采样距离只反映水平偏差，不再被悬浮高度吃掉。
+                Vector3 probe = new Vector3(want.x, self.y - m_Monster.floatHeight, want.z);
+
+                if (!NavMesh.SamplePosition(probe, out NavMeshHit hit, 2f, filter))
                     continue;
 
                 Vector2 flatHit = new Vector2(hit.position.x, hit.position.z);

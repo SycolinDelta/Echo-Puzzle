@@ -286,8 +286,6 @@ namespace EchoPuzzle.Dungeon
                 ApplyPassive(p);
             }
 
-            if (Passives.Count > 0)
-                Debug.Log($"[怪物技能] {name} {Template} 被动 x{Passives.Count}: {string.Join(", ", Passives)}（层 {stageIndex}，概率 {chance:0.###}）");
         }
 
         /// <summary>
@@ -669,7 +667,10 @@ namespace EchoPuzzle.Dungeon
 
             PlayerHealth ph = GetPlayerHealth();
 
-            if (ph != null && HorizontalDist(self, ph.transform.position) <= novaRadius)
+            // ★ 新星碰到护罩就算命中，判定半径加上护罩外半径
+            float shell = PlayerGuardSkill.WorldShellOuter;
+
+            if (ph != null && HorizontalDist(self, ph.transform.position) <= novaRadius + shell)
             {
                 ph.TakeDamage(novaDamage + DamageBonus);
                 BloodSplashSonar.Emit(ph.transform.position, Vector3.up);
@@ -702,8 +703,6 @@ namespace EchoPuzzle.Dungeon
             RingRoutine(transform.position, new Color(0.3f, 1f, 0.4f, 1f),
                         healRadius, 0.5f);
 
-            if (healed > 0)
-                Debug.Log($"[怪物技能] {name} 群体回血：治疗 {healed} 只，每只 {EffectiveHealAmount} 点");
 
             // ★ 回血的同时，1/2 概率追加一次扫射
             if (Random.value < Mathf.Clamp01(followUpVolleyChance)) FollowUpVolley();
@@ -838,7 +837,10 @@ namespace EchoPuzzle.Dungeon
             PlayerHealth ph = GetPlayerHealth();
             if (ph == null) return;
 
-            if (HorizontalDist(transform.position, ph.transform.position) <= auraRadius)
+            // ★ 光环同样按"碰到护罩就算"处理
+            float shell = PlayerGuardSkill.WorldShellOuter;
+
+            if (HorizontalDist(transform.position, ph.transform.position) <= auraRadius + shell)
                 ph.TakeDamage(auraDamage + DamageBonus);
         }
 

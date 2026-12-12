@@ -37,6 +37,18 @@ namespace EchoPuzzle.Dungeon
         [Serializable]
         public sealed class BossEntry
         {
+            /// <summary>
+            /// 这只 boss 用哪个脚本驱动。
+            ///
+            /// ★ 每只 boss 的技能完全不同，不能靠 template 区分
+            ///   （template 只管左上角图标 / 分类），所以单独给一个枚举。
+            /// </summary>
+            public enum BossKind
+            {
+                Mandala = 0,   // 曼陀罗魔花 -> DungeonBoss
+                Shaman  = 1,   // 哥布林祭师 -> DungeonBossShaman
+            }
+
             [Tooltip("boss prefab：Assets/EchoPuzzle/Prefabs/ 下的那一份")]
             public GameObject prefab;
 
@@ -44,6 +56,9 @@ namespace EchoPuzzle.Dungeon
                    + "这里主要是图标与分类")]
             public DungeonMonsterSkills.MonsterTemplate template
                 = DungeonMonsterSkills.MonsterTemplate.Mandala;
+
+            [Tooltip("用哪个 boss 脚本驱动（决定技能表）")]
+            public BossKind kind = BossKind.Mandala;
         }
 
         [Tooltip("普通怪物：Assets/EchoPuzzle/Prefabs/PuzzleMonster.prefab")]

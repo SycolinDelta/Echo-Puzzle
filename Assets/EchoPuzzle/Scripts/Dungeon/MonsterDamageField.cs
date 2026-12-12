@@ -255,7 +255,11 @@ namespace EchoPuzzle.Dungeon
             Vector2 a = new Vector2(p.x, p.z);
             Vector2 b = new Vector2(m_Center.x, m_Center.z);
 
-            if (Vector2.Distance(a, b) <= radius)
+            // ★ 护罩挡在外面：伤害场只要**碰到护罩圆盘**就结算，
+            //   不用等它铺到玩家脚下。伤害照旧走 TakeDamage -> 由护罩吃。
+            float shell = PlayerGuardSkill.WorldShellOuter;
+
+            if (Vector2.Distance(a, b) <= radius + shell)
                 m_PlayerHealth.TakeDamage(tickDamage);
         }
 

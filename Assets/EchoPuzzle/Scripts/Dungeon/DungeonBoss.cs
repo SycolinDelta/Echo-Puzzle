@@ -59,7 +59,8 @@ namespace EchoPuzzle.Dungeon
         //
         //   ★ 下面这些默认值就是"现在这版"，改哪个只影响哪个技能。
         //   ★ 频率 = intervalMin/Max × 该技能的 intervalMul（越大越少放）
-        //   ★ 密度 = 该技能的 window（占用窗口）× busyWindowScale（越大越喘不过气）
+        //   ★ 没有"占用窗口"这回事：一招在演的时候，别的技能照常起手，
+        //     只有 minGapBetweenCasts 这个共享的最小间隙在限速。
         //   ★ 想彻底关掉某个技能：把它的 enable 勾掉即可（二阶段的关掉也不会解锁）
         // =================================================================
 
@@ -79,19 +80,6 @@ namespace EchoPuzzle.Dungeon
         [Min(0.1f)] public float intervalMulPull    = 2f;
         [Min(0.1f)] public float intervalMulCluster = 2f;
 
-        [Header("各技能占用窗口（秒）——这一招演完之前不放别的")]
-        [Tooltip("毒圈：占用很短，因为毒是留在地上的")]
-        [Min(0f)] public float windowPoison = 0.5f;
-        [Min(0f)] public float windowNeedle = 0.7f;
-        [Tooltip("陀罗轮转：一般等于 spiralSeconds，改这个也要一起改它")]
-        [Min(0f)] public float windowSpiral = 6f;
-        [Min(0f)] public float windowRain = 0.9f;
-        [Min(0f)] public float windowPull = 0.9f;
-        [Min(0f)] public float windowCluster = 1.3f;
-
-        [Tooltip("所有窗口的统一缩放：&lt;1 更紧凑（放得更勤），&gt;1 更宽松")]
-        [Min(0.1f)] public float busyWindowScale = 1f;
-
         [Header("二阶段")]
         [Tooltip("血量低于这个比例进入二阶段")]
         [Range(0.05f, 0.95f)] public float phase2Threshold = 0.6667f;
@@ -103,7 +91,7 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("每次进入新阶段时一次性给玩家的回蓝（会再乘层数缩放）")]
         [Min(0)] public int phase2ManaGift = 80;
 
-        [Tooltip("每次进入新阶段时回复的生命上限比例（1/3，向上取整）")]
+        [Tooltip("【已停用】原本是转阶段回复的生命上限比例；现在转阶段只回蓝 + 满护盾，不再回血")]
         [Range(0f, 1f)] public float phaseHealRatio = 1f / 3f;
 
         [Header("击杀奖励")]
@@ -123,7 +111,8 @@ namespace EchoPuzzle.Dungeon
         [Min(0f)] public float needleSpreadAngle = 360f;
 
         [Min(1)] public int spiralArms = 4;
-        [Min(0.02f)] public float spiralStep = 0.17f;
+        [Tooltip("陀罗轮转每一拍之间的间隔（秒）—— 每拍四臂同时打一轮；陀罗锁定按拍数节流，跟着一起变")]
+        [Min(0.02f)] public float spiralStep = 0.2f;
         [Min(0.2f)] public float spiralSeconds = 6f;
         [Min(1)] public int spiralDamage = 2;
         [Min(1f)] public float spiralSpeed = 7f;
@@ -137,8 +126,8 @@ namespace EchoPuzzle.Dungeon
         [Min(1)] public int rainCount = 12;
         [Min(1)] public int rainDamage = 1;
 
-        [Tooltip("泡泡弹的初速度（米/秒）")]
-        [Min(0f)] public float rainSpeedStart = 10f;
+        [Tooltip("飞花流叶那圈泡泡弹的初速（米/秒）")]
+        [Min(0f)] public float rainSpeedStart = 15f;
 
         [Tooltip("泡泡弹渐变完成后的速度（米/秒）")]
         [Min(0f)] public float rainSpeedEnd = 1f;
@@ -146,8 +135,8 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("从初速线性减速到末速所用的时间（秒）")]
         [Min(0.01f)] public float rainSpeedRampSeconds = 1f;
 
-        [Tooltip("泡泡弹在场上停留多久后消失（秒）")]
-        [Min(0.1f)] public float rainLifeSeconds = 5f;
+        [Tooltip("泡泡弹在场上停留多久后消失（秒）——飞花流叶和子母飞刺共用")]
+        [Min(0.1f)] public float rainLifeSeconds = 3f;
 
         [Min(0.5f)] public float poisonRadius = 3.2f;
         [Min(0.5f)] public float poisonSeconds = 5f;
@@ -207,7 +196,10 @@ namespace EchoPuzzle.Dungeon
         [Min(1f)] public float spikeLifetime = 20f;
 
         [Tooltip("子母飞刺分裂泡泡弹的间隔（秒）——每颗锥弹按这个节奏吐一颗")]
-        [Min(0.02f)] public float spikeSplitInterval = 0.3f;
+        [Min(0.02f)] public float spikeSplitInterval = 0.4f;
+
+        [Tooltip("子母飞刺分裂出的泡泡弹的**初速**（米/秒）——和飞花流叶那圈泡泡分开配")]
+        [Min(0f)] public float spikeBubbleSpeedStart = 5f;
 
         [Header("三阶段 · 弹体特性")]
         [Tooltip("锥弹 / 泡泡弹撞墙最多反弹几次（三阶段）")]
@@ -239,19 +231,12 @@ namespace EchoPuzzle.Dungeon
                  "必须放低到胸口附近，否则子弹全在头顶飞过去")]
         [Min(0.2f)] public float fireHeight = 1.8f;
 
-        [Header("调试")]
-        [Tooltip("勾上后每次放技能都会在 Console 打一行，方便确认技能有没有在循环")]
-        public bool debugLog = true;
-
         // ------------------------------------------------------------------ 运行时
 
         private sealed class SkillSlot
         {
             public BossSkill skill;
             public float     timer;
-
-            /// <summary>这一招自己的演出窗口结束时刻：窗口没演完，它自己不能连着再放一次。</summary>
-            public float     busyUntil;
 
             public bool      phase2Only;
         }
@@ -314,23 +299,13 @@ namespace EchoPuzzle.Dungeon
             // ★ 魔花之毒现在是被动光环：开场就挂在 boss 脚下，不占技能位、没有冷却
             SpawnPoisonAura();
 
-            // ★ 任务书：一开始每个技能**各自**随机一次间隔，
-            //   所以三个技能不会同时开火，节奏是错开的。
-            //
-            //   ⚠️ 但"各自在 2~4 秒里随机"会让首轮挤在一起（比如 2.9 / 3.0 / 3.1），
-            //   一开场就是一大坨弹幕，玩家根本躲不掉。
-            //   这里把首轮时间**均匀铺在 [min,max] 区间**上（每人再带一点随机抖动）：
-            //   既保持"每个技能独立、间隔 2~4 秒"，又保证开场是逐个来的。
-            int n = m_Slots.Count;
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = (i + Random.value) / Mathf.Max(1, n);
-
-                m_Slots[i].timer = Mathf.Lerp(intervalMin,
-                                              Mathf.Max(intervalMin, intervalMax),
-                                              t);
-            }
+            // ★ 开场：每个技能**各自**抽一次完整的冷却（含 intervalMulXxx 系数），
+            //   和战斗中的节奏完全一样。
+            //   以前是"把首轮时间均匀铺在 intervalMin~intervalMax 上"，只有 2~4 秒，
+            //   计时器会在无敌帧（1.5 秒）刚结束时几乎同时归零，
+            //   表现成"一出场就把所有技能一起放出来"。祭师已经改成这套，这里同步。
+            for (int i = 0; i < m_Slots.Count; i++)
+                m_Slots[i].timer = NextInterval(m_Slots[i].skill);
 
             m_Player = FindObjectOfType<PlayerController>();
 
@@ -412,9 +387,6 @@ namespace EchoPuzzle.Dungeon
             // 这一次算作正常释放：冷却从此重新掷一个间隔
             slot.timer = NextInterval(skill);
 
-            // 同样只锁它自己，别把别的技能一起冻住
-            slot.busyUntil = Time.time + DurationOf(skill);
-
             m_NextCastAllowed = Time.time + Mathf.Max(0f, minGapBetweenCasts);
 
             Cast(skill);
@@ -441,6 +413,10 @@ namespace EchoPuzzle.Dungeon
 
                 return;
             }
+
+            // ★ 开局 1.5 秒无敌帧期间**不倒数**：所有技能的首轮冷却
+            //   从无敌帧结束那一刻才开始算，而不是从刷出那一刻算。
+            if (m_Enemy != null && m_Enemy.IsSpawnInvulnerable) return;
 
             CheckPhase2();
 
@@ -470,11 +446,6 @@ namespace EchoPuzzle.Dungeon
                 slot.timer -= dt;
                 if (slot.timer > 0f) continue;
 
-                // ★ 只有它**自己**上一发的演出窗口还没走完时才继续等。
-                //   以前这里是全局的 m_BusyUntil —— 谁在演出，所有技能一起罚站，
-                //   陀罗那种演 6 秒的技能直接把飞花流叶（CD 1~2 秒）饿到 7 秒以上。
-                if (Time.time < slot.busyUntil) continue;
-
                 if (best == null || slot.timer < best.timer) best = slot;
             }
 
@@ -488,39 +459,13 @@ namespace EchoPuzzle.Dungeon
             float cooldown = NextInterval(best.skill);
 
             if (best.skill == BossSkill.Spiral)
-                cooldown += DurationOf(best.skill);
+                cooldown += Mathf.Max(0f, spiralSeconds);
 
             best.timer = cooldown;
-
-            // ★ 只锁它自己：这一招要演多久，这段时间里它不会连着再放第二次，
-            //   但别的技能不受影响（各放各的，只共享 0.45 秒最小间隙）。
-            best.busyUntil = Time.time + DurationOf(best.skill);
 
             m_NextCastAllowed = Time.time + Mathf.Max(0f, minGapBetweenCasts);
 
             Cast(best.skill);
-        }
-
-        /// <summary>
-        /// 某个技能从出手到"弹幕散完"要多久（秒）—— 也就是它占用释放窗口的时长。
-        /// ★ 全部可调：windowXxx 单独改，busyWindowScale 统一缩放。
-        /// </summary>
-        private float DurationOf(BossSkill skill)
-        {
-            float w;
-
-            switch (skill)
-            {
-                case BossSkill.PoisonRing:    w = windowPoison;  break;
-                case BossSkill.NeedleBarrage: w = windowNeedle;  break;
-                case BossSkill.Spiral:        w = spiralSeconds; break;
-                case BossSkill.FlowerRain:    w = windowRain;    break;
-                case BossSkill.Pull:          w = windowPull;    break;
-                case BossSkill.ClusterSpike:  w = windowCluster; break;
-                default:                      w = 0.6f;          break;
-            }
-
-            return Mathf.Max(0f, w * Mathf.Max(0.1f, busyWindowScale));
         }
 
         /// <summary>
@@ -645,12 +590,12 @@ namespace EchoPuzzle.Dungeon
                 m_Monster.dungeonPinHeight    = true;
             }
 
-            Debug.Log("[Boss] 三阶段：解除站桩，开始游走");
         }
 
         /// <summary>
         /// 进入新阶段时给玩家的一次性补给：
-        ///   回蓝（基础值 × 层缩放）+ 护盾回满 + 回 phaseHealRatio 比例的生命上限（向上取整）。
+        ///   回蓝（基础值 × 层缩放）+ 护盾回满。
+        /// ★ 第十三周改动：转阶段不再回血（<see cref="phaseHealRatio"/> 已停用）。
         /// </summary>
         private void GrantPhaseReward(string tag)
         {
@@ -661,18 +606,9 @@ namespace EchoPuzzle.Dungeon
             DungeonMana mana = DungeonMana.Instance;
             if (mana != null) mana.Restore(manaGain);
 
-            int healed = 0;
-
             PlayerHealth health = FindObjectOfType<PlayerHealth>();
-            if (health != null)
-            {
-                health.SetShield(health.MaxShield);
+            if (health != null) health.SetShield(health.MaxShield);
 
-                healed = Mathf.CeilToInt(health.maxHealth * Mathf.Clamp01(phaseHealRatio));
-                health.Heal(healed);
-            }
-
-            Debug.Log($"[Boss] 曼陀罗魔花进入{tag}：回蓝 {manaGain}，护盾回满，回血 {healed}");
         }
 
         private void GrantKillRewards()
@@ -708,8 +644,6 @@ namespace EchoPuzzle.Dungeon
                 gold.Add(Mathf.Max(0, Mathf.RoundToInt(goldReward * goldScale) - already));
             }
 
-            Debug.Log($"[Boss] 曼陀罗魔花被击败：回蓝 {manaReward * manaScale:0}（×{manaScale}），" +
-                      $"金币 {goldReward * Mathf.Max(1f, DungeonBuffState.StageScale):0}（×{Mathf.Max(1f, DungeonBuffState.StageScale)}）");
         }
 
         // ------------------------------------------------------------------ 被动毒圈 / 阶段切换
@@ -757,7 +691,6 @@ namespace EchoPuzzle.Dungeon
 
         private void Cast(BossSkill skill)
         {
-            if (debugLog) Debug.Log($"[Boss] 释放技能：{skill}");
 
             switch (skill)
             {
@@ -852,7 +785,7 @@ namespace EchoPuzzle.Dungeon
                 }
 
                 // ★ 三阶段「陀罗锁定」：四臂照旧每拍一轮，
-                //   锁定弹每 spiralLockEveryTicks 拍补一发（默认 4 拍 = 约 0.68 秒一发）。
+                //   锁定弹每 spiralLockEveryTicks 拍补一发（默认 4 拍 × 0.2 秒 = 0.8 秒一发）。
                 //   计数跟着四臂同一层循环走，所以开火时间点必然对齐，不会错拍。
                 if (m_Phase3 && enableSpiralLock &&
                     m_SpiralTick % Mathf.Max(1, spiralLockEveryTicks) == 0)
@@ -908,7 +841,7 @@ namespace EchoPuzzle.Dungeon
                 float a = m_RainAngle + i * Mathf.PI * 2f / count;
                 Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
 
-                FireBubble(FireOrigin, d);
+                FireBubble(FireOrigin, d, rainSpeedStart);
             }
 
             // 记下这一轮的偏转量，下一轮从这里接着转：(180 / count)° = π / count 弧度
@@ -1012,10 +945,22 @@ namespace EchoPuzzle.Dungeon
 
                     anyAlive = true;
 
-                    Vector3 side = Vector3.Cross(Vector3.up, dirs[i]).normalized;
+                    // ★ 横向 = 相对「锥弹此刻的飞行方向」，不是相对发射时的初始方向。
+                    //   三阶段锥弹会撞墙反弹，dir 会变；用实时 dir 才能保证泡泡始终
+                    //   从它当前航向的左右两侧分离出去。
+                    Vector3 fwd = spike.dir;
 
-                    FireBubble(spike.pos, side);
-                    FireBubble(spike.pos, -side);
+                    if (fwd.sqrMagnitude < 1e-6f) fwd = dirs[i];   // 兜底：理论不会发生
+                    fwd = fwd.normalized;
+
+                    Vector3 side = Vector3.Cross(Vector3.up, fwd);
+
+                    // 近乎垂直飞（fwd 与 up 平行）时 cross 会退化成零向量，随便挑一个水平向
+                    if (side.sqrMagnitude < 1e-6f) side = Vector3.right;
+                    side = side.normalized;
+
+                    FireBubble(spike.pos, side, spikeBubbleSpeedStart);
+                    FireBubble(spike.pos, -side, spikeBubbleSpeedStart);
                 }
 
                 if (!anyAlive) yield break;      // 四根锥弹全没了，收工
@@ -1059,17 +1004,20 @@ namespace EchoPuzzle.Dungeon
             return FireBulletFrom(FireOrigin, dir, speed, damage, radius, color, alwaysVisible);
         }
         /// <summary>
-        /// 泡泡弹：初速 rainSpeedStart，rainSpeedRampSeconds 内线性减到 rainSpeedEnd，
+        /// 泡泡弹：初速 <paramref name="speedStart"/>，rainSpeedRampSeconds 内线性减到 rainSpeedEnd，
         /// 在场上待 rainLifeSeconds 后消失（渐隐，不炸开）。
+        ///
+        /// ★ 初速按来源分开：飞花流叶用 rainSpeedStart，子母飞刺用 spikeBubbleSpeedStart，
+        ///   减速曲线与存活时间则共用。
         /// </summary>
-        private void FireBubble(Vector3 origin, Vector3 dir)
+        private void FireBubble(Vector3 origin, Vector3 dir, float speedStart)
         {
-            MonsterBulletRenderer.Body b = FireBulletFrom(origin, dir, rainSpeedStart, rainDamage,
+            MonsterBulletRenderer.Body b = FireBulletFrom(origin, dir, speedStart, rainDamage,
                                                           0.34f, new Color(1f, 0.55f, 0.85f, 1f),
                                                           true);
             if (b == null) return;
 
-            b.speedStart            = Mathf.Max(0f, rainSpeedStart);
+            b.speedStart            = Mathf.Max(0f, speedStart);
             b.speedEnd              = Mathf.Max(0f, rainSpeedEnd);
             b.speedRampSeconds      = Mathf.Max(0.01f, rainSpeedRampSeconds);
             b.maxLifetime           = Mathf.Max(0.1f, rainLifeSeconds);

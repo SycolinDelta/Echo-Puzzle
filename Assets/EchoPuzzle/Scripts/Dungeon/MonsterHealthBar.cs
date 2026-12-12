@@ -145,8 +145,12 @@ namespace EchoPuzzle.Dungeon
         /// <summary>模板标记读的技能组件（刷怪时和 DungeonEnemy 一起加上，所以这里懒加载）。</summary>
         private DungeonMonsterSkills m_Skills;
 
-        /// <summary>是不是 BossMandala（它才把血条钉在屏幕正上方）。</summary>
-        private DungeonBoss m_Boss;
+        /// <summary>
+        /// 是不是 boss（它才把血条钉在屏幕正上方）。
+        /// ★ 用 Component 而不是具体类型：曼陀罗是 DungeonBoss、祭师是 DungeonBossShaman，
+        ///   两者都只被用来做"是不是 boss"的判定。
+        /// </summary>
+        private Component m_Boss;
 
         private Texture2D m_White;
 
@@ -165,6 +169,11 @@ namespace EchoPuzzle.Dungeon
         private Texture2D m_TimesTwo;   // 双倍生命：绿色 ×2
         private Texture2D m_Disc;       // 伤害光环：红色实心圆
         private Texture2D m_Leaf;       // Mandala：绿色叶片
+
+        // ★ 第十三周：两只 boss 的专属图标（普通怪不用）
+        private Texture2D m_EightArrows;   // BossMandala：绿色八向箭头
+        private Texture2D m_MeteorTrail;   // BossShaman：黄色尾焰 / 光晕
+        private Texture2D m_MeteorCore;    // BossShaman：深褐色球体
 
         // ---- 显隐状态 ----
         //
@@ -241,6 +250,9 @@ namespace EchoPuzzle.Dungeon
             // ★ boss 判定放到每帧这里做：boss 血条要走"常亮"，Update 里就得知道它是不是 boss
             if (m_Boss == null) m_Boss = GetComponent<DungeonBoss>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBoss>();
+            // ★ 第十三周：哥布林祭师用的是另一个脚本，同样要算 boss
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossShaman>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossShaman>();
 
             float now = Time.unscaledTime;
 
@@ -558,6 +570,19 @@ namespace EchoPuzzle.Dungeon
 
             Color prev = GUI.color;
 
+            // ★★ boss 有专属图标，和普通怪那套模板图标分开 ★★
+            //   曼陀罗 = 绿色八向箭头（从中心指向八个方向）
+            //   祭师   = 黄色尾焰裹着深褐色球体的陨石（从右上往左下坠）
+            if (m_Boss != null)
+            {
+                if (m_Boss is DungeonBossShaman) DrawMeteorIcon(cx, cy, size);
+                else                            DrawEightArrowsIcon(cx, cy, size);
+
+                GUI.color = prev;
+                DrawPassiveIcons(cx, cy, size);
+                return;
+            }
+
             switch (m_Skills.Template)
             {
                 case DungeonMonsterSkills.MonsterTemplate.Damage:
@@ -618,6 +643,37 @@ namespace EchoPuzzle.Dungeon
 
             // ★ 被动小图标：挂在模板图标正下方，按固定顺序竖排
             DrawPassiveIcons(cx, cy, size);
+        }
+
+        /// <summary>
+        /// 曼陀罗的图标：绿色八向箭头 —— 八个箭头从中心指向八个方向。
+        /// </summary>
+        private void DrawEightArrowsIcon(float cx, float cy, float size)
+        {
+            if (m_EightArrows == null) m_EightArrows = MakeEightArrows();
+
+            GUI.color = new Color(0.28f, 0.92f, 0.36f, m_MarkerAlpha);
+            GUI.DrawTexture(new Rect(cx - size * 0.5f, cy - size * 0.5f, size, size),
+                            m_EightArrows);
+        }
+
+        /// <summary>
+        /// 祭师的图标：一颗陨石 —— 深褐色球体 + 裹着它的黄色流星轨迹，
+        /// 尾巴朝右上，看起来就是"从右上往左下坠"。
+        /// ★ 拆成两张蒙版分别染色：先画尾焰（黄），再画球体（深褐）压在上面。
+        /// </summary>
+        private void DrawMeteorIcon(float cx, float cy, float size)
+        {
+            if (m_MeteorTrail == null) m_MeteorTrail = MakeMeteorTrail();
+            if (m_MeteorCore == null) m_MeteorCore = MakeMeteorCore();
+
+            var r = new Rect(cx - size * 0.5f, cy - size * 0.5f, size, size);
+
+            GUI.color = new Color(1f, 0.82f, 0.22f, m_MarkerAlpha);
+            GUI.DrawTexture(r, m_MeteorTrail);
+
+            GUI.color = new Color(0.34f, 0.19f, 0.09f, m_MarkerAlpha);
+            GUI.DrawTexture(r, m_MeteorCore);
         }
 
         /// <summary>
@@ -1073,6 +1129,115 @@ namespace EchoPuzzle.Dungeon
                 StrokePolyline(px, s, cross1, 0.032f);
                 StrokePolyline(px, s, cross2, 0.032f);
                 StrokePolyline(px, s, two,   0.030f);
+            });
+        }
+
+        /// <summary>
+        /// 绿色八向箭头（BossMandala）：八个箭头从中心指向八个方向。
+        /// ★ 每根箭头 = 细长杆 + 三角头，绕中心每 45° 复制一次。
+        /// </summary>
+        private static Texture2D MakeEightArrows()
+        {
+            return MakeMask(64, (px, s) =>
+            {
+                for (int k = 0; k < 8; k++)
+                {
+                    float a = k * Mathf.PI * 0.25f;
+
+                    Vector2 dir  = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                    Vector2 perp = new Vector2(-dir.y, dir.x);
+
+                    Vector2 c = new Vector2(0.5f, 0.5f);
+
+                    Vector2[] arrow =
+                    {
+                        c + dir * 0.09f + perp * 0.032f,   // 杆：靠中心
+                        c + dir * 0.30f + perp * 0.032f,   // 杆：到箭头顶部
+                        c + dir * 0.30f + perp * 0.085f,   // 箭头底（左）
+                        c + dir * 0.48f,                   // 箭头尖
+                        c + dir * 0.30f - perp * 0.085f,   // 箭头底（右）
+                        c + dir * 0.30f - perp * 0.032f,
+                        c + dir * 0.09f - perp * 0.032f,
+                    };
+
+                    FillPolygon(px, s, arrow);
+                }
+            });
+        }
+
+        /// <summary>
+        /// 陨石的"轨迹"蒙版（BossShaman）：中心一团圆形光晕 + 朝右上拖出去的锥形尾焰。
+        /// 画的时候染成黄色。
+        ///
+        /// ★ 只有两种颜色（黄 + 深褐），所以这里**不做任何透明度渐变**：
+        ///   先按原来的几何算出覆盖度，再一刀切成 0 / 1 的硬边剪影。
+        ///   64px 的蒙版缩小到 20px 显示时，硬边会被采样自动抹平，看着不毛躁。
+        /// </summary>
+        private static Texture2D MakeMeteorTrail()
+        {
+            return MakeMask(64, (px, s) =>
+            {
+                // 尾巴朝向：右上（屏幕上就是 45°）
+                Vector2 tail = new Vector2(0.70710678f, 0.70710678f);
+
+                for (int y = 0; y < s; y++)
+                {
+                    for (int x = 0; x < s; x++)
+                    {
+                        float fx = (x + 0.5f) / s - 0.5f;
+                        float fy = (y + 0.5f) / s - 0.5f;
+
+                        float r = Mathf.Sqrt(fx * fx + fy * fy);
+
+                        // 1) 裹住球体的圆
+                        bool inGlow = r <= 0.24f;
+
+                        // 2) 锥形尾焰：从球心朝右上拖出一条逐渐收尖的尾巴
+                        float along = fx * tail.x + fy * tail.y;
+                        float lat   = Mathf.Abs(-fx * tail.y + fy * tail.x);
+
+                        bool inCone = false;
+
+                        if (along > 0f && along <= 0.62f)
+                        {
+                            float t = along / 0.62f;
+                            float w = Mathf.Lerp(0.20f, 0.012f, t);
+
+                            inCone = lat <= w;
+                        }
+
+                        if (!inGlow && !inCone) continue;
+
+                        px[y * s + x] = new Color(1f, 1f, 1f, 1f);
+                    }
+                }
+            });
+        }
+
+        /// <summary>
+        /// 陨石的"球体"蒙版（BossShaman）：中心一颗实心圆，画的时候染成深褐色。
+        /// ★ 半径 0.17 比尾巴的圆（0.22）小，所以外面会露出一圈黄色。
+        /// ★ 同样不做渐变：边界一刀切，只留 alpha 0 / 1 两种值。
+        /// </summary>
+        private static Texture2D MakeMeteorCore()
+        {
+            return MakeMask(64, (px, s) =>
+            {
+                const float radius = 0.17f;
+
+                for (int y = 0; y < s; y++)
+                {
+                    for (int x = 0; x < s; x++)
+                    {
+                        float fx = (x + 0.5f) / s - 0.5f;
+                        float fy = (y + 0.5f) / s - 0.5f;
+                        float r  = Mathf.Sqrt(fx * fx + fy * fy);
+
+                        if (r > radius) continue;
+
+                        px[y * s + x] = new Color(1f, 1f, 1f, 1f);
+                    }
+                }
             });
         }
 

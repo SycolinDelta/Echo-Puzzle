@@ -80,6 +80,7 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonGoldHUD.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonRestoreFx.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Player\PlayerController.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBossShaman.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\EchoRuntimeMaterials.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\PuzzleMonster.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Player\FootprintSystem.cs" />
@@ -89,6 +90,7 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBoss.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonCooldownHUD.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonMonsterBullet.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Core\SonarIllumination.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\UI\GameUI.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\PlayerHealth.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\SenseSphereVisual.cs" />
@@ -101,7 +103,9 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Player\MarkerSystem.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\Gravel.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonPluginColor.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\PlayerBloodManaSkill.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonManaHUD.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\PlayerGuardSkill.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\MonsterBulletRenderer.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonLoadoutUI.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\EchoMaterials.cs" />
@@ -153,6 +157,7 @@
     <None Include="Assets\EchoPuzzle\Shaders\EchoDaggerWhite.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoFootprint.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoMarker.shader" />
+    <None Include="Assets\EchoPuzzle\Shaders\EchoThrustGlow.shader" />
     <None Include="Assets\EchoPuzzle\Shaders\EchoAimOverlay.shader" />
   </ItemGroup>
   <ItemGroup>

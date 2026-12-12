@@ -712,6 +712,25 @@ namespace EchoPuzzle
         /// </summary>
         private void EnsureAgent()
         {
+            // ★★ 先把当前位置留一份 ★★
+            //
+            //   AddComponent 那一刻 agent 的 updatePosition 还是**默认的 true**，
+            //   Unity 会立刻按默认 agentTypeID 注册一次，并把这个 transform
+            //   从出生高度（boss 4 米 / 普通怪 2 米）直接吸到网面上（实测 0.550）。
+            //   下面第 718 行再关 updatePosition 已经晚了 —— 位置已经被改过。
+            //
+            //   后果：
+            //     · 普通怪每帧都跑 m_Controller.Move，会被地板 overlap recovery
+            //       顶出来站到"地面 + 半高"，之后悬浮逻辑再把它拉回 floatHeight，
+            //       表现是"掉 1 米再爬回来"（能看出来的抖动）。
+            //     · boss 在 1.5 秒站桩期间**完全跳过 MoveTowardTarget**，
+            //       既不会被顶出来、也不会悬浮回弹，就一直卡在网面 0.550，
+            //       开打瞬间才补上这 3.45 米落差 —— 也就是"开局瞬移"。
+            //
+            //   所以这里把位置存下来，注册完再还回去：吸附只作用于 agent，
+            //   不作用于实体。竖直高度继续由重力 + 悬浮负责。
+            Vector3 keepPos = transform.position;
+
             m_Agent = GetComponent<NavMeshAgent>();
             if (m_Agent == null) m_Agent = gameObject.AddComponent<NavMeshAgent>();
 
@@ -745,6 +764,13 @@ namespace EchoPuzzle
                 m_Agent.agentTypeID = dungeonNavAgentTypeID;
 
             m_Agent.enabled = true;
+
+            // ★ 把 AddComponent / 重新注册时被吸下去的位置还回去（见上面的说明）。
+            //   放在 enabled = true 之后，是因为"关掉再打开"这条全新注册路径
+            //   同样会做一次吸附；放之前还回去等于白还。
+            //   下面的 TrySnapToNavMesh 只写 x / z，y 读的是 transform.position.y，
+            //   所以这里的 y 会被完整保留。
+            transform.position = keepPos;
 
             m_NavOK = m_Agent.isOnNavMesh;
 
@@ -1431,6 +1457,14 @@ namespace EchoPuzzle
             // ★ 血条蹦迪：按真实掉血量攒充能（overkill 的部分不算）
             var dance = Dungeon.DungeonHealthDanceSkill.Instance;
             if (dance != null) dance.NotifyDamageDealt(before - DungeonHealth);
+
+            // ★ 血蓝转换：按真实掉血量攒"造成伤害回蓝"（同样不算 overkill）
+            var bloodMana = Dungeon.PlayerBloodManaSkill.Instance;
+            if (bloodMana != null) bloodMana.NotifyDamageDealt(before - DungeonHealth);
+
+            // ★ 应急防护被动：按真实掉血量攒"造成伤害回护盾"（同样不算 overkill）
+            var guard = Dungeon.PlayerGuardSkill.Active;
+            if (guard != null) guard.NotifyDamageDealt(before - DungeonHealth);
 
             if (DungeonHealth <= 0f) DungeonDie();
         }

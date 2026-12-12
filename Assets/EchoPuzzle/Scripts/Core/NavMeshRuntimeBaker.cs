@@ -305,7 +305,6 @@ namespace EchoPuzzle
                 m_BossInstance  = NavMesh.AddNavMeshData(m_BossData);
                 BossAgentTypeID = s.agentTypeID;
 
-                Debug.Log($"[EchoPuzzle] boss NavMesh 就绪：agentTypeID = {BossAgentTypeID}，半径 1.6");
             }
             catch (System.Exception e)
             {

@@ -7,19 +7,24 @@ namespace EchoPuzzle.Dungeon
     /// <summary>
     /// 【地牢模式】玩家的武器：瞄准 + 射击 + 蓝耗。
     ///
-    /// ── 操作（照文档第 19 段）────────────────────────────────
-    ///   · 按住右键（aimKey）进入瞄准：脚下出现圆环，环上浮起一把武器
-    ///   · 瞄准时**鼠标不再转镜头**，而是绕玩家旋转武器（和匕首/投石同一套极坐标）
-    ///   · 按住 / 单击左键（fireKey）发射，受 fireInterval 限制
-    ///     —— 单击再快也不会超过这个射速
-    ///   · 松开右键退出瞄准
+    /// ── 操作（第 20 周改版：远程 / 手刀双模式）──────────────
+    ///   · **开局默认远程模式**：武器常驻，点按 / 长按左键（fireKey）射击
+    ///   · **点按右键（aimKey）在「远程 / 手刀」之间切换**
+    ///       手刀模式下点按左键出刀，**长按无效**
+    ///   · **按住右键进入瞄准**：两种模式都朝"虚拟鼠标"的位置
+    ///       瞄准时鼠标不再转镜头，而是绕玩家旋转武器 / 决定出刀方向
+    ///   · **没按住右键**：两种模式都自动瞄准 autoLockRadius 米内离玩家最近的敌人
+    ///       （半径内没有敌人时，远程模式退回朝虚拟鼠标的方向）
+    ///   · 松开右键退出瞄准；右键"按住多久算长按"由 modeToggleMaxHold 决定
+    ///       —— 短于点按阈值 = 切换模式，长按 = 只是瞄准、不切换
     ///
-    /// ── 瞄准数学（照抄 DaggerSystem.HandleAimMouse）──────────
-    ///   · 按下右键那一刻：记下相机方位角 m_AimBaseYaw，虚拟光标归零
-    ///   · 之后每帧：m_VirtualCursor += (Mouse X, Mouse Y) × 20
-    ///   · θ  = atan2(dy, dx)            （右=0°、上=90°、左=180°、下=270°）
-    ///   · 方位角 = m_AimBaseYaw + (90° - θ)
-    ///   · **只取 θ，无视半径 r** —— 和匕首完全一致（投石那边才用 r 当力度）
+    ///   ★ 不再有"按距离自动在子弹 / 手刀之间切换"的逻辑了。
+    ///
+    /// ── 瞄准数学（正交俯视下用"虚拟指针"）───────────────────
+    ///   · 光标是锁定的（屏幕上没有系统指针），用 Mouse X/Y 增量积分出虚拟指针
+    ///   · 指针 → 屏幕坐标 → 正交相机打到地面，得到世界点
+    ///   · 方位角 = atan2(dx, dz)（只看水平方向，俯仰恒为 0）
+    ///   · 不按右键时：指针被钉在最近敌人身上，方向直接取「玩家 → 敌人」
     ///
     ///   ★ 因此武器始终在水平面上绕玩家转，俯仰恒为 0。
     ///     这和匕首"永远在水平面上"是同一个设定；怪物受击圆柱高 4 米，
@@ -42,12 +47,29 @@ namespace EchoPuzzle.Dungeon
 
         // ------------------------------------------------------------------ 输入
 
+        /// <summary>玩家的战斗模式：远程枪械 / 手刀。</summary>
+        public enum CombatMode
+        {
+            Ranged   = 0,
+            HandBlade = 1
+        }
+
         [Header("输入")]
-        [Tooltip("按住进入瞄准（松开退出）")]
+        [Tooltip("点按：在「远程 / 手刀」之间切换\n按住：进入瞄准（朝虚拟鼠标）")]
         public KeyCode aimKey = KeyCode.Mouse1;
 
-        [Tooltip("瞄准时按住 / 单击都会发射")]
+        [Tooltip("远程模式：点按 / 长按都会发射\n手刀模式：点按出刀，长按无效")]
         public KeyCode fireKey = KeyCode.Mouse0;
+
+        [Header("模式切换")]
+        [Tooltip("右键按住不超过这个时长（秒）就算「点按」，松开时切换远程 / 手刀；\n" +
+                 "超过这个时长算「长按」，只用来瞄准，松开不切换。")]
+        [Min(0.05f)] public float modeToggleMaxHold = 0.25f;
+
+        /// <summary>当前战斗模式。开局默认远程。</summary>
+        public CombatMode Mode { get; private set; } = CombatMode.Ranged;
+
+        private float m_AimPressedAt = -999f;
 
         // ------------------------------------------------------------------ 瞄准
 
@@ -60,13 +82,13 @@ namespace EchoPuzzle.Dungeon
 
         // ------------------------------------------------------------------ 自动锁定
 
-        [Header("自动锁定（未按右键时）")]
+        [Header("自动锁定（没按住右键时）")]
         [Tooltip("★ 没按住右键时，自动把虚拟鼠标钉在最近的敌人身上。\n\n" +
-                 "敌人在手刀范围内 -> 剑形，左键出刀；\n" +
-                 "敌人在手刀范围外 -> 进入瞄准，左键射击。")]
+                 "远程模式 -> 朝它开枪；手刀模式 -> 朝它出刀。\n" +
+                 "半径内没有敌人时，远程模式退回朝虚拟鼠标的方向。")]
         public bool autoLockTarget = true;
 
-        [Tooltip("自动锁定的搜索半径（米，只算水平距离）")]
+        [Tooltip("自动锁定的搜索半径（米，只算水平距离）。远程和手刀共用这一个半径")]
         [Min(1f)] public float autoLockRadius = 24f;
 
         // ------------------------------------------------------------------ 射击
@@ -84,13 +106,13 @@ namespace EchoPuzzle.Dungeon
         // ── 蓝量经济（这几个数要一起看，单独调一个会失衡）──────────
         //
         //   怪物 12 血。当前一组默认值的账：
-        //     3 发打死（damage 4）  -> 花 3 × 1 = 3 蓝
-        //     击杀回 8 蓝           -> 一只怪净赚 +5
+        //     3 发打死（damage 4）  -> 花 3 × 2 = 6 蓝
+        //     击杀回 8 蓝           -> 一只怪净赚 +2
         //
         //   所以：
-        //     · 满蓝 100 = 连开 100 发 = 约 33 只怪，**不需要中途回蓝**
-        //     · 每只净赚 5，一场 10 只的怪潮净赚 50，蓝越打越多
-        //     · 打空 3 发 = 亏掉一只怪的收益 -> 打得准仍然有意义
+        //     · 满蓝 400 = 连开 200 发 = 约 66 只怪，**不需要中途回蓝**
+        //     · 每只净赚 2，一场 10 只的怪潮净赚 20，蓝仍是慢慢往上走
+        //     · 打空 3 发 = 反亏 6 蓝 -> 打得准仍然有意义
         //     · 另外 DungeonMana 还有 1.5/秒 的被动回复兜底（见那边注释）
         //
         //   ★ 调参口诀：想更宽松 -> 降 manaCost；想更硬核 -> 升 manaCost
@@ -98,7 +120,7 @@ namespace EchoPuzzle.Dungeon
         //     否则杀得越多亏得越多（上一版 damage=1/蓝耗 5/回 15 就是这个错）。
 
         [Tooltip("单发蓝耗。★ 支持小数（保留三位）")]
-        [Min(0f)] public float manaCost = 1f;
+        [Min(0f)] public float manaCost = 2f;
 
         [Header("连发装置")]
         [Tooltip("★ 「连发装置」后续每一轮之间的间隔（秒）。需求：0.1\n\n" +
@@ -151,19 +173,23 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("竖直总高（米）")]
         [Min(0.1f)] public float monsterHurtHeight = 4f;
 
-        [Header("手刀（未瞄准时单击左键）")]
-        [Tooltip("是否启用手刀：没按住右键瞄准时，单击左键挥出手刀")]
+        [Header("手刀（点按右键切到刀模式后使用）")]
+        [Tooltip("是否启用手刀：手刀模式下点按左键挥出一刀（长按无效）")]
         public bool enableHandBlade = true;
 
         [Tooltip("手刀伤害（对扇形内的每只怪物）")]
         [Min(1)] public int handBladeDamage = 4;
 
-        // ★ 手刀的层数增长不再单独留一个字段：
-        //   统一用 DungeonBuffState.HandBladeScale（每层 ×1.1），
-        //   免得这里一个 1.2、那里一个 1.1，两个数打架。
+        // ★ 手刀的层数缩放不再单独留一个字段：
+        //   统一用 DungeonBuffState.HandBladeScale（每层 ×1.15），
+        //   免得这里一个 1.2、那里一个 1.15，两个数打架。
 
         [Tooltip("手刀半径（米，只看水平距离）")]
         [Min(0.5f)] public float handBladeRadius = 2.8f;
+
+        [Tooltip("远程模式没按右键时，最近敌人进到「手刀射程 × 这个比例」以内就自动切换成手刀。\n\n" +
+                 "★ 当前 = 1，也就是整段手刀射程内都用刀，出了射程才用枪")]
+        [Range(0.1f, 1f)] public float handBladeSwitchRatio = 1f;
 
         [Tooltip("手刀扇形半角（度）。60 = 以玩家朝向为中心的 120° 扇形")]
         [Range(10f, 180f)] public float handBladeHalfAngle = 60f;
@@ -194,6 +220,72 @@ namespace EchoPuzzle.Dungeon
 
         [Tooltip("（旧）整个扇形闪光的总时长。现在由上面三个参数控制，保留只为兼容")]
         [Min(0.05f)] public float handBladeFxTime = 0.18f;
+
+        // ------------------------------------------------------------------ 突刺（闪避的被动）
+
+        [Header("突刺（闪避被动 · 近距离把手刀换成突刺）")]
+        [Tooltip("携带「闪避」时，玩家周围这个半径内有怪物就把手刀换成突刺（米）")]
+        [Min(0.5f)] public float thrustTriggerRadius = 3.5f;
+
+        [Tooltip("突进到怪物身后多少米（米），这是「理想落点」的距离")]
+        [Min(0.1f)] public float thrustBehindDistance = 2f;
+
+        [Tooltip("理想落点周围的取点圆半径（米）：落点在这个圆内随机取，落点不再总是正后方")]
+        [Min(0f)] public float thrustLandingJitter = 1.5f;
+
+        [Tooltip("突刺自己的 CD（秒）。固定值，不受命中与否影响，也不跟手刀的 CD 混用")]
+        [Min(0.02f)] public float thrustCooldown = 0.1f;
+
+        [Tooltip("一次突刺的蓝耗（基础值，会吃蓝耗 buff 和射速折算出来的蓝耗倍率）")]
+        [Min(0f)] public float thrustManaCost = 2f;
+
+        [Tooltip("突刺的最终蓝耗乘区。需求：×0.75（和伤害那个 ×0.75 同口径）")]
+        [Min(0f)] public float thrustManaCostMul = 0.75f;
+
+        [Tooltip("突进速度（米/秒）")]
+        [Min(1f)] public float thrustSpeed = 45f;
+
+        [Tooltip("突进途中造成伤害 / 清子弹 / 打墙的判定半径（米）")]
+        [Min(0.5f)] public float thrustDamageRadius = 2f;
+
+        [Tooltip("突刺的最终伤害乘区。需求：从头到尾固定 ×0.75，不再随层数变化")]
+        [Min(0f)] public float thrustDamageMul = 0.75f;
+
+        [Tooltip("突刺伤害：当前模板每装一个紫插件，突刺伤害乘这个数。需求：2.25")]
+        [Min(1f)] public float thrustPurplePluginDamageMul = 2.25f;
+
+        [Tooltip("突刺伤害：当前模板每装一个橙插件，突刺伤害乘这个数。需求：3.375")]
+        [Min(1f)] public float thrustOrangePluginDamageMul = 3.375f;
+
+        [Tooltip("突刺菱形特效的锐角（度）")]
+        [Range(5f, 60f)] public float thrustDiamondAngle = 15f;
+
+        [Tooltip("普通突刺菱形特效的淡出时长（秒）：留在原地淡完。需求：0.7")]
+        [Min(0.02f)] public float thrustDiamondFadeSeconds = 0.7f;
+
+        [Tooltip("强化突刺菱形特效：先保持不透明度 1 的时长（秒）。需求：1")]
+        [Min(0f)] public float thrustEmpowerDiamondHoldSeconds = 1f;
+
+        [Tooltip("强化突刺菱形特效保持完之后，淡出所需的时长（秒）。需求：1")]
+        [Min(0.02f)] public float thrustEmpowerDiamondFadeSeconds = 1f;
+
+        [Tooltip("强化突刺（闪避刚结束那 1s 内）的触发半径（米）")]
+        [Min(0.5f)] public float thrustEmpowerTriggerRadius = 5f;
+
+        [Tooltip("强化突刺的突进速度（米/秒）")]
+        [Min(1f)] public float thrustEmpowerSpeed = 60f;
+
+        [Tooltip("落点离本次锁定的怪物不得小于这个距离（米）")]
+        [Min(0f)] public float thrustLandingMinDistance = 1f;
+
+        [Tooltip("落点离本次锁定的怪物不得大于这个距离（米）")]
+        [Min(0.1f)] public float thrustLandingMaxDistance = 3f;
+
+        [Tooltip("强化突刺光晕相对菱形的放大倍数")]
+        [Min(1f)] public float thrustEmpowerGlowScale = 1.9f;
+
+        [Tooltip("强化突刺光晕的起始不透明度（和菱形一起淡出）")]
+        [Range(0f, 1f)] public float thrustEmpowerGlowAlpha = 0.55f;
 
 
 
@@ -236,9 +328,8 @@ namespace EchoPuzzle.Dungeon
         public bool showCrosshair = true;
 
         [Header("短剑图标（未瞄准时）")]
-        [Tooltip("★ 未处于右键瞄准状态时，在鼠标位置画一把短剑。\n\n" +
-                 "需求：不瞄准时鼠标位置显示短剑图标，但仍然不显示指针。\n" +
-                 "关闭后未瞄准时完全不画东西（和以前一样）。")]
+        [Tooltip("★ 手刀模式且没按住右键瞄准时，在鼠标位置画一把短剑。\n\n" +
+                 "远程模式不画短剑（画准星）。")]
         public bool showBladeIcon = true;
 
         [Tooltip("短剑图标颜色")] 
@@ -329,7 +420,20 @@ namespace EchoPuzzle.Dungeon
         public float EffectiveManaCost
             => Round3(Mathf.Max(0f, (manaCost + ManaCostAdd)
                                      * Mul(s => s.ManaCostMul)
+                                     * Mathf.Max(0f, ExternalManaCostMul)
                                      * OverflowManaCostMul));
+
+        /// <summary>
+        /// 外部（玩家技能）乘进来的蓝耗倍率。1 = 不生效。
+        /// ★ 目前给「应急防护」的蹲守姿态用：蹲守时蓝耗 ×0.8。
+        /// </summary>
+        [System.NonSerialized] public float ExternalManaCostMul = 1f;
+
+        /// <summary>
+        /// 外部（玩家技能）乘进来的射速倍率。1 = 不生效。
+        /// ★ 目前给「应急防护」的蹲守姿态用：蹲守时射速 ×1.5（仍受 ×8 封顶）。
+        /// </summary>
+        [System.NonSerialized] public float ExternalFireRateMul = 1f;
 
         // ------------------------------------------------------------------ 射速封顶（第十一周）
 
@@ -339,7 +443,7 @@ namespace EchoPuzzle.Dungeon
         public const float MaxFireRateMul = 8f;
 
         /// <summary>buff 叠出来的**原始**射速倍率（可能超过 8）。</summary>
-        public float RawFireRateMul => Mul(s => s.FireRateMul);
+        public float RawFireRateMul => Mul(s => s.FireRateMul) * Mathf.Max(0f, ExternalFireRateMul);
 
         /// <summary>真正生效的射速倍率（封顶 ×8，保留三位小数）。</summary>
         public float EffectiveFireRateMul => Round3(Mathf.Min(MaxFireRateMul, RawFireRateMul));
@@ -361,20 +465,101 @@ namespace EchoPuzzle.Dungeon
         }
 
         /// <summary>
-        /// 溢出射速转成的**蓝耗倍率**：z = y² / 1.2（y = 上面的伤害倍率）。
+        /// 溢出射速转成的**蓝耗倍率**：z = y（和伤害倍率**完全相等**，恒等）。
         ///
-        /// ★ 例：y = 1.640 -> 1.640² / 1.2 = 2.6896 / 1.2 = 2.24133 -> 2.241
+        /// ★ 需求：不再用平方 z = y² / 1.2，改成任何时候都等于 y。
+        ///   x ≤ 8 时 y = 1 -> z = 1，和以前一样没有蓝耗惩罚；
+        ///   x &gt; 8 时蓝耗随射速**线性**上涨，不再是平方。
+        ///
+        /// ★ 例：x = 13.122 -> y = 1.640 -> z = 1.640（旧公式是 2.241）
         /// </summary>
-        public float OverflowManaCostMul
+        public float OverflowManaCostMul => OverflowDamageMul;
+
+        // ------------------------------------------------------------------ 突刺的数值（吃插件，但不吃手刀层数）
+
+        /// <summary>
+        /// 突刺专用：射速倍率折算成的**伤害倍率**。
+        ///
+        /// ★ 突刺不消耗射速（它是一次近身突进，不是"打得更快"），
+        ///   所以对突刺来说「生效射速」恒视为 1 —— 整个射速倍率都算溢出：
+        ///
+        ///     yThrust = round3(x)      （x = RawFireRateMul）
+        ///
+        ///   ★ 需求：把原来的 y = 1 + (x - 1) / 8 换成直接取 x 本身。
+        ///     也就是射速倍率 1:1 转成突刺的伤害倍率，不再除以 8 摊薄。
+        ///   ★ 例：x = 1 -> 1.000；x = 1.5 -> 1.500；x = 3 -> 3.000；x = 6 -> 6.000
+        ///   ★ 需求：x ≤ 1 时也走同一条公式（不再特殊照顾成 1），
+        ///     所以 x = 0.8 -> yT = 0.800，突刺伤害跟着一起变低。
+        /// </summary>
+        public float ThrustRateDamageMul => Round3(RawFireRateMul);
+
+        /// <summary>
+        /// 突刺专用：射速折算出来的**蓝耗倍率**：zT = yT（恒等，和子弹那条 z = y 同构）。
+        ///
+        /// ★ 需求：不再用平方，改成任何时候都等于 yT。
+        /// ★ 例：x = 1.5 -> yT = 1.500 -> zT = 1.500
+        /// ★      x = 6   -> yT = 6.000 -> zT = 6.000
+        /// ★      x = 0.8 -> yT = 0.800 -> zT = 0.800（蓝耗低于基础值）
+        /// </summary>
+        public float ThrustRateManaCostMul => ThrustRateDamageMul;
+
+        /// <summary>
+        /// 突刺的「紫/橙插件个数」乘区：当前模板每装一个紫插件 ×2.25，每装一个橙插件 ×3.375。
+        ///
+        /// ★ 只看**当前使用中的模板**（和伤害/蓝耗读的模板一致，按 E 换模板会跟着变）。
+        /// ★ 数的只是"这个颜色装了几个"，不看插件具体是什么机制，装几个乘几次（指数叠加）。
+        /// ★ 没有 DungeonBuffState（比如探秘模式 / 编辑器里单场景直跑）时返回 1，不影响原有数值。
+        /// </summary>
+        public float ThrustPluginColorDamageMul
         {
             get
             {
-                float y = OverflowDamageMul;
-                if (y <= 1f) return 1f;
+                var st = Dungeon.DungeonBuffState.Instance;
+                if (st == null) return 1f;
 
-                return Round3(y * y / 1.2f);
+                int purple = st.UsedOf(st.ActiveTemplate, PluginColor.Purple);
+                int orange = st.UsedOf(st.ActiveTemplate, PluginColor.Orange);
+
+                float mul = 1f;
+                if (purple > 0) mul *= Mathf.Pow(Mathf.Max(1f, thrustPurplePluginDamageMul), purple);
+                if (orange > 0) mul *= Mathf.Pow(Mathf.Max(1f, thrustOrangePluginDamageMul), orange);
+                return mul;
             }
         }
+
+        /// <summary>
+        /// 突刺的伤害：基础手刀伤害 × 插件的伤害乘区 × 射速折算的伤害倍率 × 突刺自己的固定乘区
+        /// × 紫/橙插件个数乘区。
+        ///
+        /// ★★ 不吃手刀的"每层 ×1.15"，也不吃任何"每层"的缩放 ★★
+        ///   突刺从头到尾都是同一个 <see cref="thrustDamageMul"/>（需求：0.75），
+        ///   往下走一层不会变；代码里不存在"每层 ×0.9"之类的逐层乘区。
+        /// ★ 也不吃血条蹦迪的加伤倍率（那是它自己扣血时附带的那一下）。
+        /// ★ 紫/橙插件那一项见 <see cref="ThrustPluginColorDamageMul"/>。
+        /// ★★ 保留三位小数 ★★
+        /// </summary>
+        public float EffectiveThrustDamage
+            => Round3(Mathf.Max(0.001f,
+                   handBladeDamage * Mul(s => s.DamageMul) * ThrustRateDamageMul
+                                   * Mathf.Max(0f, thrustDamageMul)
+                                   * ThrustPluginColorDamageMul));
+
+        /// <summary>
+        /// 突刺的单次蓝耗：和子弹同一套结构 ——
+        /// （基础 + 加法加成）× 插件蓝耗乘区 × 外部乘区（蹲守等）× 射速折算的蓝耗倍率
+        /// × 突刺自己的固定蓝耗乘区（需求：0.5）。
+        /// ★★ 保留三位小数 ★★
+        /// </summary>
+        public float EffectiveThrustManaCost
+            => Round3(Mathf.Max(0f, (thrustManaCost + ManaCostAdd)
+                                     * Mul(s => s.ManaCostMul)
+                                     * Mathf.Max(0f, ExternalManaCostMul)
+                                     * ThrustRateManaCostMul
+                                     * Mathf.Max(0f, thrustManaCostMul)));
+
+        /// <summary>蓝够不够放一次突刺。不够的话，手刀就不会被替换成突刺。</summary>
+        public bool CanAffordThrust
+            => DungeonMana.Instance == null || DungeonMana.Instance.CanAfford(EffectiveThrustManaCost);
 
         /// <summary>
         /// 当前「霰弹改造」等级对应的扇形总角度（度）。
@@ -417,21 +602,21 @@ namespace EchoPuzzle.Dungeon
         /// <summary>
         /// 含层数缩放后的手刀伤害。
         ///
-        /// ★ 需求："手刀伤害增长改为每层 ×1.1"，且
-        ///   "手刀伤害除了每层的增长外不应当吃到任何增伤"。
+        /// ★ 需求："手刀伤害每层 ×1.15"，"保留三位小数，不要取整"，
+        ///   且"手刀伤害除了每层的缩放外不应当吃到任何增伤"。
         ///
-        ///   ★ 所以这里**只有**两个因子：基础值 × 层缩放。
+        ///   ★ 所以这里**只有**两个因子：基础值 × 层缩放，结果保留三位小数、是 float。
         ///     不带 buff 的 DamageMul、不带射速溢出转伤、不带血条蹦迪的倍率
         ///     （血条蹦迪在扣血时附加的那一下是它自己的伤害，不算手刀伤害）。
-        ///   ★ 第 1 层 ×1.0，第 2 层 ×1.1，第 3 层 ×1.21 …
+        ///   ★ 第 1 层 ×1.0，第 2 层 ×1.15，第 3 层 ×1.3225 → 1.323 …
         /// </summary>
-        public int EffectiveHandBladeDamage
+        public float EffectiveHandBladeDamage
         {
             get
             {
                 float scale = DungeonBuffState.HandBladeScale;
 
-                return Mathf.Max(1, Mathf.RoundToInt(handBladeDamage * scale));
+                return Round3(Mathf.Max(0.001f, handBladeDamage * scale));
             }
         }
 
@@ -534,6 +719,27 @@ namespace EchoPuzzle.Dungeon
 
         private float   m_NextBladeTime;
 
+        /// <summary>突刺进行中（位移由 PlayerController 的突进接管）。</summary>
+        private bool m_Thrusting;
+
+        /// <summary>
+        /// 突刺的"代号"。每发起一次突刺 +1；旧协程发现代号变了就立刻收工，
+        /// 这样在突刺中再突一次时，上一次的伤害判定不会顺着新路径继续跑。
+        /// </summary>
+        private int m_ThrustGen;
+
+        /// <summary>本次突刺的起点（菱形特效的一个锐角）。</summary>
+        private Vector3 m_ThrustStart;
+
+        /// <summary>本次突刺的怪物位置（菱形特效的另一个锐角）。</summary>
+        private Vector3 m_ThrustMonsterPoint;
+
+        /// <summary>本次突刺是否为强化突刺（闪避刚结束那一次）。</summary>
+        private bool m_ThrustEmpowered;
+
+        /// <summary>本次强化突刺附带的"层数固定伤害"（不吃任何其它加成）。</summary>
+        private float m_ThrustBonusDamage;
+
         /// <summary>
         /// 按 Mouse X/Y 增量积分出来的虚拟指针位置（屏幕像素，y 向上）。
         ///
@@ -554,6 +760,14 @@ namespace EchoPuzzle.Dungeon
 
         /// <summary>当前自动锁定的敌人（按住右键 / 没有敌人时为 null）。</summary>
         private PuzzleMonster m_LockMonster;
+
+        /// <summary>
+        /// 强制隐藏所有瞄准表现（全屏界面 / 玩家不可控 / 不在战斗中）。
+        ///
+        /// ★ 远程模式的武器是常驻的，所以不能只靠 IsAiming 来藏它，
+        ///   还得有这个"停用"开关，否则打开商店时枪和圆环还挂在场上。
+        /// </summary>
+        private bool m_WeaponHidden = true;
 
         private Camera m_Cam;
 
@@ -580,7 +794,7 @@ namespace EchoPuzzle.Dungeon
             BuildWeaponModel();
             BuildGuide();
 
-            SetAimVisuals(false);
+            ApplyVisuals(false, false);
         }
 
         private void OnDestroy()
@@ -607,7 +821,7 @@ namespace EchoPuzzle.Dungeon
             // 只让单例驱动：万一场景里混进了第二个武器组件，不会变成双倍射速
             if (Instance != this) return;
 
-            if (!GameUI.IsDungeonMode) { LeaveAim(); return; }
+            if (!GameUI.IsDungeonMode) { m_WeaponHidden = true; LeaveAim(); return; }
 
             // ★★ 虚拟指针必须**每帧都积分**，不能因为任何提前 return 而中断 ★★
             //
@@ -622,58 +836,56 @@ namespace EchoPuzzle.Dungeon
             // 强化三选一界面打开时世界是冻结的（timeScale = 0），武器也不该响应
             if (IsAnyDungeonUiOpen)
             {
+                m_WeaponHidden = true;
                 LeaveAim();
                 return;
             }
 
             if (m_Player == null) m_Player = FindObjectOfType<PlayerController>();
-            if (m_Player == null) { LeaveAim(); return; }
+            if (m_Player == null) { m_WeaponHidden = true; LeaveAim(); return; }
 
             if (!GameUI.PlayerControllable || !GameUI.CameraInputActive)
             {
+                m_WeaponHidden = true;
                 LeaveAim();
                 return;
             }
 
-            bool wantAim = Input.GetKey(aimKey);
+            // 正常游玩：武器允许显示（远程模式常驻）
+            m_WeaponHidden = false;
 
-            // ★★ 按住右键：自由瞄准，和原来完全一样 ★★
-            //     只有这时鼠标才真正控制武器，锁定立即让位。
-            if (wantAim)
+            // ★★ 右键：按住 = 瞄虚拟鼠标；点按（松开时判定）= 切换远程 / 手刀 ★★
+            if (Input.GetKeyDown(aimKey)) m_AimPressedAt = Time.timeSinceLevelLoad;
+
+            if (Input.GetKeyUp(aimKey) &&
+                Time.timeSinceLevelLoad - m_AimPressedAt <= Mathf.Max(0.05f, modeToggleMaxHold))
             {
-                m_LockMonster = null;
-
-                if (!IsAiming) EnterAim();
-
-                HandleAimMouse();
-                UpdateAimTransform();
-
-                // ★ 按住 / 单击都走同一个节流，所以手速不会影响射速
-                if (Input.GetKey(fireKey) && Time.timeSinceLevelLoad >= m_NextFireTime)
-                    Fire();
-
-                return;
+                ToggleCombatMode();
             }
 
-            // ★★ 没按右键：自动锁定 24 米内最近的敌人 ★★
+            bool wantAim = Input.GetKey(aimKey);
+
+            // 每帧重新挑一次最近敌人（按住右键时不用锁定，完全跟鼠标）
             PuzzleMonster lockTarget = autoLockTarget ? FindLockTarget() : null;
-            m_LockMonster = lockTarget;
+            m_LockMonster = wantAim ? null : lockTarget;
 
-            if (lockTarget != null)
+            // ---- ① 按住右键：瞄准虚拟鼠标 ----
+            if (wantAim)
             {
-                // 虚拟鼠标钉在敌人身上（剑尖 / 准星都落在这里）
-                PinCursorTo(lockTarget.transform.position);
+                AimFromCursor();
 
-                Vector3 toTarget = lockTarget.transform.position - m_Player.transform.position;
-                toTarget.y = 0f;
-
-                if (toTarget.sqrMagnitude > 1e-4f)
-                    AimYaw = Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg;
-
-                // ---- 敌人在手刀范围内：剑形，左键出刀 ----
-                if (IsInHandBladeRange(lockTarget))
+                if (Mode == CombatMode.Ranged)
                 {
-                    if (IsAiming) LeaveAim();
+                    // 远程：点按 / 长按都走同一个节流，手速不会影响射速
+                    ApplyVisuals(true, true);
+
+                    if (Input.GetKey(fireKey) && Time.timeSinceLevelLoad >= m_NextFireTime)
+                        Fire();
+                }
+                else
+                {
+                    // 手刀：**永远不出枪和圆环**，只在指针处画剑形；只认点按
+                    ApplyVisuals(false, false);
 
                     if (enableHandBlade && CanUseHandBlade() &&
                         Input.GetKeyDown(fireKey) &&
@@ -681,30 +893,151 @@ namespace EchoPuzzle.Dungeon
                     {
                         TryHandBlade();
                     }
-
-                    return;
                 }
-
-                // ---- 敌人在手刀范围外：进入瞄准，左键射击 ----
-                if (!IsAiming) EnterAim();
-
-                UpdateAimTransform();
-
-                if (Input.GetKey(fireKey) && Time.timeSinceLevelLoad >= m_NextFireTime)
-                    Fire();
 
                 return;
             }
 
-            // ---- 附近没有敌人：什么都不做（剑形 + 手刀，和以前一样）----
-            if (IsAiming) LeaveAim();
+            // ---- ② 没按右键：先看这一帧该用刀还是用枪 ----
+            //
+            //   手刀模式 -> 永远用刀（不管敌人在多远）；
+            //   远程模式 -> 没有怪物潮、或最近敌人进了「手刀射程 × 2/3」就用刀，
+            //               否则用枪。
+            //   ★ 携带「闪避」时，突刺的判定半径（thrustTriggerRadius）比手刀射程大，
+            //     所以这一圈里也算"该用刀"（这一下会变成突刺）。
+            bool useBlade = Mode == CombatMode.HandBlade
+                         || ShouldUseHandBlade(lockTarget)
+                         || IsThrustInRange(lockTarget);
 
-            if (enableHandBlade && CanUseHandBlade() &&
-                Input.GetKeyDown(fireKey) &&
-                Time.timeSinceLevelLoad >= m_NextBladeTime)
+            if (lockTarget != null)
             {
-                TryHandBlade();
+                PinCursorTo(lockTarget.transform.position);
+                AimToward(lockTarget);
             }
+            else
+            {
+                AimFromCursor();
+            }
+
+            if (useBlade)
+            {
+                // 自动切到刀：圆环和枪都收起来（需求：此时不显示远程模式的表现）
+                ApplyVisuals(false, false);
+
+                if (enableHandBlade && CanUseHandBlade() &&
+                    Input.GetKeyDown(fireKey) &&
+                    Time.timeSinceLevelLoad >= m_NextBladeTime)
+                {
+                    // ★ 携带「闪避」且身边 3.5 米内有怪物、又没按住右键 ->
+                    //   这一下不是手刀，是突刺
+                    TryBladeOrThrust();
+                }
+
+                return;
+            }
+
+            // ---- ③ 远程模式用枪：枪 + 圆环常驻 ----
+            ApplyVisuals(true, true);
+
+            if (Input.GetKey(fireKey) && Time.timeSinceLevelLoad >= m_NextFireTime)
+                Fire();
+        }
+
+        /// <summary>
+        /// 远程模式（没按右键）这一帧要不要改成手刀。
+        ///
+        ///   · **没有怪物潮**（还没触发 / 这一层已经打完）-> 用刀
+        ///   · 最近敌人进了「手刀射程 × handBladeSwitchRatio」（默认 2/3）-> 用刀
+        ///   · 其余情况 -> 用枪
+        /// </summary>
+        private bool ShouldUseHandBlade(PuzzleMonster target)
+        {
+            MonsterWaveManager waves = MonsterWaveManager.Instance;
+            if (waves == null || !waves.IsWaveActive) return true;
+
+            if (target == null) return false;
+
+            if (m_Player == null) return false;
+
+            Vector3 p = m_Player.transform.position;
+            Vector3 d = target.transform.position - p;
+            d.y = 0f;
+
+            float hurtR = target.dungeonHurtRadius > 0.01f
+                        ? target.dungeonHurtRadius
+                        : monsterHurtRadius;
+
+            float edgeDist = Mathf.Max(0f, d.magnitude - hurtR);
+
+            return edgeDist <= handBladeRadius * Mathf.Clamp(handBladeSwitchRatio, 0f, 1f);
+        }
+
+        /// <summary>
+        /// 这一帧要不要因为「突刺」而进刀态。
+        ///
+        /// ★ 携带「闪避」+ 最近敌人进了 thrustTriggerRadius（3.5 米）就算 ——
+        ///   突刺的射程比手刀长，不能让玩家站在 3 米外只能开枪。
+        /// ★ 真正出手时的目标选择仍由 FindThrustTarget 重新算一遍。
+        /// </summary>
+        private bool IsThrustInRange(PuzzleMonster target)
+        {
+            if (!DungeonPreparation.IsDodge) return false;
+            if (target == null || m_Player == null) return false;
+
+            // ★ 蓝不够放突刺时，这段射程不算"该用刀"——退回手刀口径（2.8 米）
+            if (!CanAffordThrust) return false;
+
+            Vector3 p = m_Player.transform.position;
+            Vector3 d = target.transform.position - p;
+            d.y = 0f;
+
+            float hurtR = target.dungeonHurtRadius > 0.01f
+                        ? target.dungeonHurtRadius
+                        : monsterHurtRadius;
+
+            return Mathf.Max(0f, d.magnitude - hurtR) <= CurrentThrustTriggerRadius;
+        }
+
+        /// <summary>
+        /// 这一帧生效的突刺触发半径：强化突刺时用 thrustEmpowerTriggerRadius（5 米），
+        /// 平常是 thrustTriggerRadius（3.5 米）。
+        /// </summary>
+        private float CurrentThrustTriggerRadius
+            => m_Player != null && m_Player.ThrustEmpowered
+             ? Mathf.Max(0.5f, thrustEmpowerTriggerRadius)
+             : thrustTriggerRadius;
+
+        /// <summary>
+        /// 圆环 / 枪 / 辅助线的唯一显示出口。
+        ///
+        /// ★ 每帧由 Update 按当前状态算好再调用，
+        ///   不要在各个分支里各自 SetActive —— 那样很容易漏掉一个分支，
+        ///   出现"手刀模式下还挂着枪"这种串味的表现。
+        /// </summary>
+        private void ApplyVisuals(bool rigOn, bool showGun)
+        {
+            bool on = rigOn && !m_WeaponHidden;
+
+            // 从"有瞄准表现"切到"没有"：清掉开火节流，下次进瞄准立刻能打
+            if (IsAiming && !on) m_NextFireTime = 0f;
+
+            IsAiming = on;
+
+            if (m_RingRoot   != null) m_RingRoot.gameObject.SetActive(on);
+            if (m_WeaponRoot != null) m_WeaponRoot.gameObject.SetActive(on && showGun);
+            if (m_GuideLine  != null) m_GuideLine.enabled = on && showGun;
+        }
+
+        /// <summary>远程 / 手刀互换。切换时清掉锁定、立刻允许下一次攻击。</summary>
+        public void ToggleCombatMode()
+        {
+            Mode = Mode == CombatMode.Ranged ? CombatMode.HandBlade : CombatMode.Ranged;
+
+            m_LockMonster = null;
+            m_NextFireTime = 0f;
+
+            // 立刻按新模式重算表现（切到刀就收枪收环）
+            ApplyVisuals(false, false);
         }
 
         // ------------------------------------------------------------------ 自动锁定
@@ -746,26 +1079,19 @@ namespace EchoPuzzle.Dungeon
         }
 
         /// <summary>
-        /// 这只怪是否已经进入手刀扇形。
+        /// 让 AimYaw 朝向某只怪（只用水平方向）。
         ///
-        /// ★ 方向和锁定时一致（正对目标），所以只要判距离：
-        ///   刀锋够到它的受击圆柱边缘就算够得着，
-        ///   和 <see cref="TryHandBlade"/> 里那条距离判定同口径。
+        /// ★ 不按右键自动锁定时用：远程开枪和手刀出刀都按这个方向来。
         /// </summary>
-        private bool IsInHandBladeRange(PuzzleMonster mon)
+        private void AimToward(PuzzleMonster mon)
         {
-            if (mon == null || m_Player == null) return false;
+            if (mon == null || m_Player == null) return;
 
-            Vector3 p = m_Player.transform.position;
+            Vector3 d = mon.transform.position - m_Player.transform.position;
+            d.y = 0f;
 
-            float dist = new Vector2(mon.transform.position.x - p.x,
-                                     mon.transform.position.z - p.z).magnitude;
-
-            float hurtR = mon.dungeonHurtRadius > 0.01f
-                        ? mon.dungeonHurtRadius
-                        : monsterHurtRadius;
-
-            return dist - hurtR <= handBladeRadius;
+            if (d.sqrMagnitude > 1e-4f)
+                AimYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
         }
 
         /// <summary>把虚拟鼠标挪到某个世界点对应的屏幕位置（同时刷新准星坐标）。</summary>
@@ -813,13 +1139,12 @@ namespace EchoPuzzle.Dungeon
             float cx = CrosshairScreen.x;
             float cy = Screen.height - CrosshairScreen.y;
 
-            // ★★ 未瞄准：画一把短剑，而不是准星圆环 ★★
+            // ★★ 手刀模式且没按住右键：画一把短剑，而不是准星圆环 ★★
             //
-            //   需求："我希望在不处于右键瞄准状态时，鼠标位置会显示一把短剑的图标，
-            //         不过仍然不显示指针。"
+            //   远程模式无论瞄不瞄准都画准星（枪一直在手上）。
             //   —— 鼠标指针依然不显形（Cursor 仍是 Locked + 隐藏），
             //      只是用 IMGUI 在虚拟指针的位置画一个图形。
-            if (!IsAiming)
+            if (!IsAiming && Mode == CombatMode.HandBlade)
             {
                 if (showBladeIcon) DrawBladeIcon(cx, cy, scale);
                 return;
@@ -832,7 +1157,9 @@ namespace EchoPuzzle.Dungeon
             float thick = Mathf.Max(1f, crosshairThickness) * scale;
 
             Color prev = GUI.color;
-            GUI.color = IsAiming ? crosshairAimColor : crosshairColor;
+
+            // 瞄准中、或自动锁定到了敌人 —— 准星都亮起来提示"这一枪会锁定打"
+            GUI.color = (IsAiming || m_LockMonster != null) ? crosshairAimColor : crosshairColor;
 
             // ---- 四根刻线（从圆边缘往外伸）----
             if (tick > 0f)
@@ -1009,42 +1336,10 @@ namespace EchoPuzzle.Dungeon
 
         // ------------------------------------------------------------------ 瞄准状态
 
-        private void EnterAim()
-        {
-            IsAiming = true;
-
-            // ★★ 不再把指针重置到屏幕中心 ★★
-            //
-            //   需求："现在按下右键会让鼠标回到屏幕中心，把这个效果去掉。"
-            //
-            //   ★ 虚拟指针现在是**持续存在**的：未瞄准时（短剑图标）也在积分，
-            //     所以按下右键时指针本来就在玩家刚看的位置，直接沿用即可，
-            //     不需要任何重置 —— 重置反而会让准星"跳"到屏幕中间。
-
-            SetAimVisuals(true);
-        }
-
+        /// <summary>收掉所有瞄准表现（全屏界面 / 不可操作 / 手刀模式都走这里）。</summary>
         private void LeaveAim()
         {
-            if (!IsAiming)
-            {
-                SetAimVisuals(false);
-                return;
-            }
-
-            IsAiming = false;
-
-            // 退出时清节流：下次进瞄准立刻能打
-            m_NextFireTime = 0f;
-
-            SetAimVisuals(false);
-        }
-
-        private void SetAimVisuals(bool on)
-        {
-            if (m_RingRoot   != null) m_RingRoot.gameObject.SetActive(on);
-            if (m_WeaponRoot != null) m_WeaponRoot.gameObject.SetActive(on);
-            if (m_GuideLine  != null) m_GuideLine.enabled = on;
+            ApplyVisuals(false, false);
         }
 
         /// <summary>
@@ -1055,10 +1350,13 @@ namespace EchoPuzzle.Dungeon
         /// </summary>
         public void ForceLeaveAim()
         {
-            IsAiming = false;
             m_NextFireTime = 0f;
 
-            SetAimVisuals(false);
+            // ★ 重开一局回到默认的远程模式
+            Mode = CombatMode.Ranged;
+            m_LockMonster = null;
+
+            ApplyVisuals(false, false);
         }
 
         /// <summary>
@@ -1202,9 +1500,14 @@ namespace EchoPuzzle.Dungeon
             return true;
         }
 
-        private void HandleAimMouse()
+        /// <summary>
+        /// 让 AimYaw 指向**虚拟鼠标**所在的地面点。
+        ///
+        /// ★ 虚拟指针的积分统一在 Update 开头的 TickVirtualCursor 里做，
+        ///   这里只负责把指针换算成朝向 —— 避免一帧内积分两次。
+        /// </summary>
+        private void AimFromCursor()
         {
-            TickVirtualCursor();
 
             if (m_Player == null) return;
 
@@ -1348,6 +1651,25 @@ namespace EchoPuzzle.Dungeon
                 angle += Random.Range(-shotgunJitterDegrees, shotgunJitterDegrees);
 
             return Quaternion.Euler(0f, angle, 0f) * aimDir;
+        }
+
+        /// <summary>
+        /// 圆环 / 枪的位置统一放到 LateUpdate 里摆。
+        ///
+        /// ★ 玩家是在自己的 Update 里带加速度移动的，如果这里也在 Update 摆，
+        ///   就会一直用"上一帧的位置"，看起来像圆环和枪在后面追玩家（带惯性）。
+        ///   挪到 LateUpdate（玩家位移已经算完）之后逐帧硬跟，位置严格等于玩家位置。
+        /// </summary>
+        private void LateUpdate()
+        {
+            if (Instance != this) return;
+            if (!GameUI.IsDungeonMode) return;
+
+            // 只有圆环 / 枪可见（远程模式）时才需要摆位置
+            if (!IsAiming) return;
+            if (m_WeaponHidden) return;
+
+            UpdateAimTransform();
         }
 
         /// <summary>把圆环放到脚下、武器摆到环上朝瞄准方向。</summary>
@@ -1546,6 +1868,646 @@ namespace EchoPuzzle.Dungeon
 
                 e.DungeonPlayerFound = 1;
             }
+        }
+
+        /// <summary>
+        /// 这一下左键该出手刀还是突刺。
+        ///
+        /// ★ 携带「闪避」+ 玩家周围 thrustTriggerRadius（3.5 米）内有怪物
+        ///   + 没按住右键（只有这种情况才会走到这里）-> 突刺；
+        ///   否则仍然是普通手刀。
+        /// ★ 正在突刺中也允许再突一次：只要 CD 转好，就当场收掉当前这次
+        ///   （给 0.1s 无敌帧）并立刻发起新的一次。收尾在 TryThrust 里做。
+        /// </summary>
+        private void TryBladeOrThrust()
+        {
+            PuzzleMonster target = FindThrustTarget();
+
+            if (target != null)
+            {
+                TryThrust(target);
+                return;
+            }
+
+            // 没有可突的目标：正在突刺的话保持原样，别被手刀打断
+            if (m_Thrusting) return;
+
+            TryHandBlade();
+        }
+
+        /// <summary>
+        /// 找突刺目标：玩家周围 thrustTriggerRadius 内**最近**的怪物。
+        /// 没选「闪避」时直接返回 null（突刺是闪避的被动）；
+        /// 蓝量不够放一次突刺时也返回 null —— 这时手刀不会被替换成突刺。
+        /// </summary>
+        private PuzzleMonster FindThrustTarget()
+        {
+            if (!DungeonPreparation.IsDodge) return null;
+            if (m_Player == null) return null;
+            if (!CanAffordThrust) return null;
+
+            Vector3 p = m_Player.transform.position;
+
+            PuzzleMonster[] all = FindObjectsOfType<PuzzleMonster>(true);
+
+            PuzzleMonster best = null;
+            float bestDist = float.MaxValue;
+
+            for (int i = 0; i < all.Length; i++)
+            {
+                PuzzleMonster mon = all[i];
+                if (mon == null || mon.DungeonIsDead) continue;
+                if (!mon.isActiveAndEnabled) continue;
+
+                Vector3 d = mon.transform.position - p;
+                d.y = 0f;
+
+                float center = d.magnitude;
+                if (center < 0.01f) continue;
+
+                float hurtR = mon.dungeonHurtRadius > 0.01f
+                            ? mon.dungeonHurtRadius
+                            : monsterHurtRadius;
+
+                // 和手刀同口径：算到怪物受击圆柱**边缘**的距离
+                float edge = center - hurtR;
+
+                if (edge > CurrentThrustTriggerRadius) continue;
+
+                if (edge < bestDist)
+                {
+                    bestDist = edge;
+                    best     = mon;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// 突刺：冲向目标怪物，在两段路径上对半径 thrustDamageRadius 内的怪物
+        /// 造成一次突刺伤害（不吃手刀层数，吃插件与射速折算），并像手刀一样清子弹、打怪物墙。
+        ///
+        /// ★ 位移交给 PlayerController.BeginLunge（第一段穿墙，第二段撞墙即停）；
+        ///   CD 是自己的固定值 thrustCooldown（默认 0.1s），命中与否都不变。
+        /// ★ 蓝不够就不突，当场退回普通手刀（手刀不耗蓝）。
+        /// </summary>
+        private void TryThrust(PuzzleMonster target)
+        {
+            if (target == null || m_Player == null) { TryHandBlade(); return; }
+
+            // 先确认蓝够：不够就退回手刀，不占 CD 也不扣蓝
+            if (!CanAffordThrust) { TryHandBlade(); return; }
+
+            float now = Time.timeSinceLevelLoad;
+
+            // ★ 突刺固定 CD：不论打没打中，都是 0.1s
+            m_NextBladeTime = now + Mathf.Max(0.02f, thrustCooldown);
+
+            Vector3 p = m_Player.transform.position;
+
+            Vector3 monPos = target.transform.position;
+            Vector3 flat   = monPos - p;
+            flat.y = 0f;
+
+            if (flat.sqrMagnitude < 1e-4f) { TryHandBlade(); return; }
+
+            Vector3 dir = flat.normalized;
+
+            // ---- 理想落点：怪物中心再往前 thrustBehindDistance ----
+            float firstLen = flat.magnitude;                                  // 玩家中心 → 怪物中心
+            float idealLen = Mathf.Max(0.1f, thrustBehindDistance);           // 怪物中心 → 理想落点
+
+            Vector3 monsterPoint = new Vector3(monPos.x, p.y, monPos.z);
+            Vector3 idealLanding = monsterPoint + dir * idealLen;
+
+            // ---- 目标落点：在理想落点周围的取点圆里取一个点 ----
+            //
+            //   ★ 取点圆按 45° 切成 8 个分区，突刺瞬间按住的 WASD 决定落在哪个分区；
+            //     一个方向键都没按 -> 整个圆内均匀随机（老行为）。
+            //   ★ 取点半径 thrustLandingJitter（1.5 米），取完夹到离怪物 1~3 米。
+            bool hasInput = m_Player.TryGetMoveInputWorldDirection(out Vector3 inputDir);
+
+            Vector3 landing = SampleThrustLanding(idealLanding, monsterPoint, hasInput, inputDir);
+
+            // ---- 强化突刺（闪避刚结束那一次）：更长的触发半径已在上面生效，
+            //      这里负责速度、附加伤害与"用掉这次强化" ----
+            bool empowered = m_Player.ThrustEmpowered;
+
+            float bonusPercent = empowered ? m_Player.ThrustEmpowerPercent : 0f;
+
+            float bonusDamage = 0f;
+
+            if (bonusPercent > 0f)
+            {
+                // 和血条蹦迪同一口径：当前层数普通怪基础生命 × 百分比，不吃任何其它加成
+                bonusDamage = Round3(bonusPercent
+                                   * DungeonHealthDanceSkill.NormalMonsterBaseHealth
+                                   * DungeonBuffState.StageScale);
+            }
+
+            float lungeSpeed = empowered
+                             ? Mathf.Max(1f, thrustEmpowerSpeed)
+                             : thrustSpeed;
+
+            // ---- 穿墙距离：按"第一段 : 理想总长"的比例，摊到本次的实际总路径上 ----
+            //
+            //   比例 = 玩家→怪物 : (玩家→怪物 + 怪物→理想落点)
+            //   实际总路径 = 玩家→怪物 + 怪物→目标落点
+            //   ★ 落点带偏移时，能穿墙的那一段也跟着按比例伸缩。
+            float secondLen = Vector3.Distance(monsterPoint, landing);
+            float ratio     = firstLen / Mathf.Max(0.01f, firstLen + idealLen);
+            float wallPass  = ratio * (firstLen + secondLen);
+
+            // ★ 扣蓝：到这里才确定真的要突（前面的退化情况已经退回手刀了）
+            float cost = EffectiveThrustManaCost;
+            DungeonMana mana = DungeonMana.Instance;
+            if (mana != null && cost > 0f && !mana.TrySpend(cost)) { TryHandBlade(); return; }
+
+            // ★ 这次强化就用掉了（不管后面打没打中）
+            if (empowered) m_Player.ConsumeThrustEmpower();
+
+            // ★ 突刺中再突一次：当场收掉上一次（结束位移 + 0.1s 无敌帧），
+            //   然后立刻发起新的一次 —— 三件事同一帧发生。
+            if (m_Thrusting) EndActiveThrust();
+
+            m_ThrustGen++;
+
+            m_Thrusting          = true;
+            m_ThrustStart        = p;
+            m_ThrustMonsterPoint = monsterPoint;
+            m_ThrustEmpowered    = empowered;
+            m_ThrustBonusDamage  = bonusDamage;
+
+            m_Player.BeginLunge(monsterPoint, landing, lungeSpeed, wallPass);
+
+            // 手刀不播，改播菱形突刺特效（两个锐角 = 起点 / 怪物位置）
+            PlayThrustDiamondFx(p, monsterPoint, empowered);
+
+            StartCoroutine(ThrustRoutine(m_ThrustGen));
+        }
+
+        /// <summary>
+        /// 在"理想落点"周围的取点圆里取一个目标落点。
+        ///
+        /// hasInput / inputDir = 突刺瞬间按住的 WASD 方向：
+        ///   · 有方向 -> 只在这个方向的 45° 分区里取点（分区中心就是输入方向）；
+        ///   · 没有 -> 整个圆内均匀随机（老行为）。
+        ///
+        /// ★ 取完把"落点到怪物"的距离夹到 [thrustLandingMinDistance, thrustLandingMaxDistance]，
+        ///   只改长度不改方向，所以 WASD 选的分区不会被破坏。
+        /// </summary>
+        private Vector3 SampleThrustLanding(Vector3 idealLanding, Vector3 monsterPoint,
+                                            bool hasInput, Vector3 inputDir)
+        {
+            float jitter = Mathf.Max(0f, thrustLandingJitter);
+
+            Vector3 landing = idealLanding;
+
+            if (jitter > 0.0001f)
+            {
+                Vector3 offset;
+
+                if (hasInput)
+                {
+                    // 8 个分区，每个 45°：以输入方向为中心，左右各 22.5°
+                    const float HalfSector = 22.5f;
+
+                    float baseAngle = Mathf.Atan2(inputDir.x, inputDir.z) * Mathf.Rad2Deg;
+                    float ang = (baseAngle + UnityEngine.Random.Range(-HalfSector, HalfSector))
+                              * Mathf.Deg2Rad;
+
+                    // sqrt 让点在圆内均匀分布，而不是往圆心堆
+                    float r = jitter * Mathf.Sqrt(UnityEngine.Random.value);
+
+                    offset = new Vector3(Mathf.Sin(ang), 0f, Mathf.Cos(ang)) * r;
+                }
+                else
+                {
+                    Vector2 rnd = UnityEngine.Random.insideUnitCircle * jitter;
+                    offset = new Vector3(rnd.x, 0f, rnd.y);
+                }
+
+                landing = idealLanding + offset;
+            }
+
+            // ---- 距怪物太近 / 太远都不行 ----
+            //
+            //   ★ 沿"理想落点 -> 取样点"这条线收缩，而不是沿"怪物 -> 取样点"重新拉长度：
+            //     收缩不改变取样点相对理想落点的方向，WASD 选的那个分区不会被破坏。
+            Vector3 fromMonToIdeal = idealLanding - monsterPoint;
+            fromMonToIdeal.y = 0f;
+
+            Vector3 offsetFlat = landing - idealLanding;
+            offsetFlat.y = 0f;
+
+            float minDist = Mathf.Max(0f, thrustLandingMinDistance);
+            float maxDist = Mathf.Max(minDist, thrustLandingMaxDistance);
+
+            float idealDist = fromMonToIdeal.magnitude;
+            float curDist   = (fromMonToIdeal + offsetFlat).magnitude;
+
+            if (curDist > maxDist)
+            {
+                float t = SolveLandingT(fromMonToIdeal, offsetFlat, maxDist, true);
+
+                if (t > 0f && t < 1f) landing = idealLanding + offsetFlat * t;
+                else                  landing = ClampLandingByDirection(landing, monsterPoint, minDist, maxDist);
+            }
+            else if (curDist < minDist && idealDist >= minDist)
+            {
+                float t = SolveLandingT(fromMonToIdeal, offsetFlat, minDist, false);
+
+                if (t > 0f && t < 1f) landing = idealLanding + offsetFlat * t;
+                else                  landing = ClampLandingByDirection(landing, monsterPoint, minDist, maxDist);
+            }
+            else if (curDist < minDist)
+            {
+                // 理想落点本身就比 minDist 还近（默认参数下不会出现）：
+                // 直接沿"怪物 -> 理想落点"的方向把落点推开
+                landing = ClampLandingByDirection(landing, monsterPoint, minDist, maxDist);
+            }
+
+            return landing;
+        }
+
+        /// <summary>
+        /// 沿 A + t·B（t∈[0,1]）找 |A + t·B| = radius 的 t。
+        /// upper = true 取较大的根（离开圆的那一下），false 取较小的根（进入圆的那一下）。
+        /// 返回 -1 表示这段线上没有交点。
+        /// </summary>
+        private static float SolveLandingT(Vector3 A, Vector3 B, float radius, bool upper)
+        {
+            float a2 = A.sqrMagnitude;
+            float b2 = B.sqrMagnitude;
+            float ab = Vector3.Dot(A, B);
+
+            if (b2 < 1e-6f) return -1f;
+
+            float disc = ab * ab - b2 * (a2 - radius * radius);
+            if (disc < 0f) return -1f;
+
+            float sq = Mathf.Sqrt(disc);
+
+            float t1 = (-ab - sq) / b2;
+            float t2 = (-ab + sq) / b2;
+
+            return upper ? Mathf.Max(t1, t2) : Mathf.Min(t1, t2);
+        }
+
+        /// <summary>
+        /// 兜底夹取：只改"怪物 -> 落点"的长度，方向不动。
+        /// </summary>
+        private static Vector3 ClampLandingByDirection(Vector3 landing, Vector3 monsterPoint,
+                                                       float minDist, float maxDist)
+        {
+            Vector3 dirFromMon = landing - monsterPoint;
+            dirFromMon.y = 0f;
+
+            float len = dirFromMon.magnitude;
+
+            if (len < 0.0001f) dirFromMon = Vector3.forward;
+            else               dirFromMon /= len;
+
+            return monsterPoint + dirFromMon * Mathf.Clamp(len, minDist, maxDist);
+        }
+
+        /// <summary>
+        /// 收掉当前这次突刺：位移停下（由 PlayerController 正常收尾，带 0.1s 无敌帧），
+        /// 并让旧协程失效，避免它在新的突刺里继续结算伤害。
+        /// </summary>
+        private void EndActiveThrust()
+        {
+            m_ThrustGen++;      // 旧协程看到代号变了就不再多管
+            m_Thrusting = false;
+
+            if (m_Player != null) m_Player.EndLungeNow();
+        }
+
+        /// <summary>
+        /// 突进全程逐帧判定：半径内怪物造成一次伤害、清子弹、打怪物墙。
+        /// 命中过东西就把 CD 缩到 handBladeHitCooldown（和手刀一致）。
+        ///
+        /// ★ gen 是这次突刺的代号：中途被新的突刺顶掉时，旧协程立刻收工，
+        ///   不再碰 m_Thrusting / CD。
+        /// </summary>
+        private System.Collections.IEnumerator ThrustRoutine(int gen)
+        {
+            var hitMonsters = new List<PuzzleMonster>();
+            var damagedIds  = new HashSet<int>();
+            var damagedWalls = new HashSet<int>();
+
+            // 强化参数在这一代突刺里恒定（新一代突刺会换代号，这个协程马上退出）
+            bool  empowered   = m_ThrustEmpowered;
+            float bonusDamage = m_ThrustBonusDamage;
+
+            float guard = 0f;
+
+            while (gen == m_ThrustGen && m_Player != null && guard < 2f)
+            {
+                guard += Time.deltaTime;
+
+                Vector3 origin = m_Player.transform.position;
+
+                // ---- 1) 半径内的怪物 ----
+                PuzzleMonster[] monsters = FindObjectsOfType<PuzzleMonster>(true);
+
+                for (int i = 0; i < monsters.Length; i++)
+                {
+                    PuzzleMonster mon = monsters[i];
+                    if (mon == null || mon.DungeonIsDead) continue;
+
+                    int id = mon.GetInstanceID();
+                    if (damagedIds.Contains(id)) continue;
+
+                    Vector3 d = mon.transform.position - origin;
+                    d.y = 0f;
+
+                    float hurtR = mon.dungeonHurtRadius > 0.01f
+                                ? mon.dungeonHurtRadius
+                                : monsterHurtRadius;
+
+                    if (d.magnitude - hurtR > thrustDamageRadius) continue;
+
+                    damagedIds.Add(id);
+
+                    // ★ 强化突刺：在普通突刺伤害之外，再补一份"层数固定伤害"
+                    float dmg = EffectiveThrustDamage + (empowered ? bonusDamage : 0f);
+
+                    // ★ 按"真实掉血量"回充能：刷出无敌 / 伤害被吃掉的部分不算
+                    float beforeHp = mon.DungeonHealth;
+
+                    mon.DungeonTakeDamage(dmg);
+
+                    float dealt = Mathf.Max(0f, beforeHp - mon.DungeonHealth);
+
+                    if (dealt > 0f && m_Player != null)
+                        m_Player.NotifyThrustDamageDealt(dealt);
+
+                    // 和手刀一样：命中就在怪物身上随机位置冒一次溅血
+                    Vector3 splashDir = d.sqrMagnitude > 1e-4f ? d.normalized : m_Player.transform.forward;
+                    BloodSplashSonar.Emit(BulletTrailRenderer.RandomPointOnMonster(mon), splashDir);
+
+                    hitMonsters.Add(mon);
+                }
+
+                // ---- 2) 半径内的怪物技能墙（每面墙整次突刺只吃一次伤害）----
+                MonsterSkillWall[] walls = FindObjectsOfType<MonsterSkillWall>(true);
+
+                for (int i = 0; i < walls.Length; i++)
+                {
+                    MonsterSkillWall wall = walls[i];
+                    if (wall == null) continue;
+
+                    int id = wall.GetInstanceID();
+                    if (damagedWalls.Contains(id)) continue;
+
+                    // halfAngle 180° = 一整个圆
+                    if (!SectorHitsWall(origin, Vector3.forward, thrustDamageRadius, 180f, wall))
+                        continue;
+
+                    damagedWalls.Add(id);
+
+                    wall.AbsorbPlayerBullet(EffectiveThrustDamage);
+                }
+
+                // ---- 3) 清除半径内的怪物子弹（整圆）----
+                if (MonsterBulletRenderer.Instance != null)
+                {
+                    MonsterBulletRenderer.Instance.ClearArea(origin, thrustDamageRadius,
+                                                             180f, Vector3.forward);
+                }
+
+                // ★ 这一帧的终点已经判定过了：突进刚结束就收工，
+                //   不会漏掉"最后一步"落点上的怪物
+                if (gen != m_ThrustGen) break;
+                if (m_Player == null || !m_Player.IsLunging) break;
+
+                yield return null;
+            }
+
+            // 血条蹦迪：整次突刺只掷一次骰子（和整次手刀同口径）
+            var dance = DungeonHealthDanceSkill.Instance;
+            if (dance != null) dance.OnPlayerAttack(hitMonsters);
+
+            // ★ 被新的突刺顶掉了：m_Thrusting 归新一代管，这里什么都不动
+            if (gen != m_ThrustGen) yield break;
+
+            m_Thrusting = false;
+        }
+
+        /// <summary>
+        /// 突刺的菱形特效（**实心**）：两个锐角分别在起点（a）和怪物位置（b），
+        /// 锐角默认是 thrustDiamondAngle。
+        ///
+        /// ★ 长度下限：普通突刺 2 米、强化突刺 3 米（不够就往外拉到够）。
+        /// ★ 长度 ≥ 4 米时，钝角改成 173°（锐角 7°），菱形会变得又长又尖。
+        /// ★ 用一块两三角面拼的实心菱形网格：普通突刺是手刀蓝、
+        ///   在起点残留 0.7s 淡出；强化突刺（闪避刚结束那一次）换成纯红，
+        ///   保持不透明度 1 一秒后再淡出，并额外叠一层加色光晕。
+        /// </summary>
+        private void PlayThrustDiamondFx(Vector3 a, Vector3 b, bool empowered)
+        {
+            Vector3 flat = b - a;
+            flat.y = 0f;
+
+            float len = flat.magnitude;
+            if (len < 0.2f) return;
+
+            // 贴地高度（和手刀特效同一个探测口径）
+            //
+            // ★ 从头顶 6 米往下打，取**玩家脚下**最上面那个面（地面），
+            //   顺手把天花板 / 头顶的装饰挡掉 —— 否则会在房顶上画一块菱形。
+            float groundY = 0.06f;
+
+            Vector3 probe = a + Vector3.up * 6f;
+            RaycastHit[] hits = Physics.RaycastAll(probe, Vector3.down, 12f,
+                                                   ~((1 << 2) | (1 << 4) | (1 << 5)),
+                                                   QueryTriggerInteraction.Ignore);
+
+            float bestY = float.NegativeInfinity;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                float hy = hits[i].point.y;
+                if (hy > a.y + 0.2f) continue;
+                if (hy > bestY) bestY = hy;
+            }
+
+            if (bestY > float.NegativeInfinity) groundY = bestY + 0.06f;
+
+            Vector3 s = new Vector3(a.x, groundY, a.z);
+            Vector3 e = new Vector3(b.x, groundY, b.z);
+
+            Vector3 dir = e - s;
+            if (dir.sqrMagnitude < 1e-4f) return;
+            dir.Normalize();
+
+            // ★ 长度下限：普通突刺 2 米、强化突刺 3 米。
+            //   方向不变，只把"怪物那一端"的锐角往外推，所以菱形会比实际位移更长。
+            float minLen = empowered ? 3f : 2f;
+            len = Mathf.Max(minLen, Vector3.Distance(s, e));
+            e = s + dir * len;
+
+            Vector3 side = Vector3.Cross(Vector3.up, dir);
+
+            // ★ 长度 ≥ 4 米时把钝角改成 173°（两个锐角 = 180° - 173° = 7°）。
+            //   锐角越小，同样长度下半宽越窄，菱形被拉成"又长又尖"的形状。
+            float acuteAngle = len >= 4f ? (180f - 173f) : thrustDiamondAngle;
+
+            // 半宽 = (长度 / 2) × tan(锐角 / 2)
+            float halfWidth = len * 0.5f * Mathf.Tan(acuteAngle * 0.5f * Mathf.Deg2Rad);
+
+            Vector3 mid = (s + e) * 0.5f;
+
+            Vector3[] pts =
+            {
+                s,
+                mid + side * halfWidth,
+                e,
+                mid - side * halfWidth,
+            };
+
+            StartCoroutine(ThrustDiamondRoutine(pts, empowered));
+        }
+
+        /// <summary>
+        /// 画一块实心菱形（两个三角面），然后停在原地淡出，结束后销毁网格。
+        ///
+        /// ★ 普通突刺：不透明度从 0.85 直接线性淡到 0，用时
+        ///   <see cref="thrustDiamondFadeSeconds"/>（0.7s）。
+        /// ★ 强化突刺：菱形最短 3 米（普通突刺 2 米），
+        ///   用不透明度 1 保持 <see cref="thrustEmpowerDiamondHoldSeconds"/>（1s），
+        ///   再用 <see cref="thrustEmpowerDiamondFadeSeconds"/>（1s）淡到 0；
+        ///   光晕跟同一条时间线走。
+        /// </summary>
+        private System.Collections.IEnumerator ThrustDiamondRoutine(Vector3[] pts, bool empowered)
+        {
+            Color fxColor = empowered ? new Color(1f, 0f, 0f, 1f) : handBladeColor;
+
+            // 峰值不透明度：强化突刺的红色要实到底（需求：1），普通突刺沿用 0.85
+            float peakAlpha = empowered ? 1f : 0.85f;
+
+            Mesh mesh = BuildThrustDiamondMesh(pts, 1f);
+
+            Material mat = EchoRuntimeMaterials.AimOverlay(fxColor);
+            if (mat != null)
+            {
+                mat.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
+                mat.SetInt("_ZWrite", 0);
+                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+
+            MeshRenderer mr = CreateThrustFxRenderer("[突刺] 菱形", mesh, mat);
+
+            // ---- 强化突刺的光晕：同一块菱形放大 1.9 倍，用加色混合叠在后面 ----
+            Mesh glowMesh       = null;
+            Material glowMat    = null;
+            MeshRenderer glowMr = null;
+
+            if (empowered)
+            {
+                Shader glowShader = Shader.Find("EchoPuzzle/ThrustGlow");
+
+                if (glowShader != null)
+                {
+                    glowMat = new Material(glowShader) { hideFlags = HideFlags.DontSave };
+                    glowMat.SetColor("_Color", fxColor);
+                    glowMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Overlay;
+
+                    glowMesh = BuildThrustDiamondMesh(pts, Mathf.Max(1f, thrustEmpowerGlowScale));
+                    glowMr   = CreateThrustFxRenderer("[突刺] 菱形光晕", glowMesh, glowMat);
+                }
+            }
+
+            var mpb = new MaterialPropertyBlock();
+
+            // 时间轴：普通突刺 hold = 0，直接淡；强化突刺先保持 1s 再淡 1s
+            float hold = empowered ? Mathf.Max(0f,    thrustEmpowerDiamondHoldSeconds) : 0f;
+            float fade = empowered ? Mathf.Max(0.05f, thrustEmpowerDiamondFadeSeconds)
+                                   : Mathf.Max(0.05f, thrustDiamondFadeSeconds);
+            float t0   = Time.timeSinceLevelLoad;
+
+            while (true)
+            {
+                float t = Time.timeSinceLevelLoad - t0;
+
+                // 保持阶段 k = 1，淡出阶段从 1 线性掉到 0
+                float k = t < hold ? 1f : 1f - Mathf.Clamp01((t - hold) / fade);
+
+                if (mr != null)
+                {
+                    Color c = fxColor;
+                    c.a = Mathf.Clamp01(k * peakAlpha);
+
+                    mpb.Clear();
+                    mpb.SetColor("_Color", c);
+                    if (mat != null && mat.HasProperty("_BaseColor")) mpb.SetColor("_BaseColor", c);
+                    mr.SetPropertyBlock(mpb);
+                }
+
+                if (glowMr != null)
+                {
+                    Color g = fxColor;
+                    g.a = Mathf.Clamp01(k * thrustEmpowerGlowAlpha);
+
+                    mpb.Clear();
+                    mpb.SetColor("_Color", g);
+                    glowMr.SetPropertyBlock(mpb);
+                }
+
+                if (k <= 0f) break;
+
+                yield return null;
+            }
+
+            if (mr != null && mr.gameObject != null) UnityEngine.Object.Destroy(mr.gameObject);
+            if (glowMr != null && glowMr.gameObject != null) UnityEngine.Object.Destroy(glowMr.gameObject);
+
+            if (mesh != null) UnityEngine.Object.Destroy(mesh);
+            if (glowMesh != null) UnityEngine.Object.Destroy(glowMesh);
+            if (mat != null) UnityEngine.Object.Destroy(mat);
+            if (glowMat != null) UnityEngine.Object.Destroy(glowMat);
+        }
+
+        /// <summary>
+        /// 用四个角点拼一块实心菱形网格（两个三角面）。scale 以菱形中心为基准整体缩放，
+        /// 强化突刺的光晕就是同一块形状放大后的副本。
+        /// </summary>
+        private static Mesh BuildThrustDiamondMesh(Vector3[] pts, float scale)
+        {
+            Vector3 center = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25f;
+
+            var verts = new List<Vector3>(4);
+
+            for (int i = 0; i < 4; i++)
+                verts.Add(center + (pts[i] - center) * scale);
+
+            var mesh = new Mesh { name = "ThrustDiamond", hideFlags = HideFlags.DontSave };
+
+            mesh.SetVertices(verts);
+            mesh.SetColors(new List<Color> { Color.white, Color.white, Color.white, Color.white });
+            mesh.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
+            mesh.RecalculateBounds();
+
+            return mesh;
+        }
+
+        /// <summary>建一个只用来画这块网格的对象（网格 + 材质 + 渲染器）。</summary>
+        private static MeshRenderer CreateThrustFxRenderer(string name, Mesh mesh, Material mat)
+        {
+            var go = new GameObject(name);
+            go.hideFlags = HideFlags.DontSave;
+
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial    = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows    = false;
+
+            return mr;
         }
 
         /// <summary>

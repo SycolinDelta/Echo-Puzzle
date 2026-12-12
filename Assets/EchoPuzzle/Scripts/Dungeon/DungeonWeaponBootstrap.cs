@@ -82,8 +82,8 @@ namespace EchoPuzzle.Dungeon
             // 回血 / 回蓝的漂浮图形（红色加号 / 蓝色四角星）
             root.AddComponent<DungeonRestoreFx>();
 
-
-
+            // ★ 玩家技能的装配统一走 DungeonPreparation.Configure（挂在玩家身上），
+            //   这里不再管技能组件。
         }
     }
 }

@@ -10,7 +10,7 @@ namespace EchoPuzzle.Dungeon
     ///   · 全程伤害 buff：满血 ×0.512，每少 1 血乘 (1.25^7)^(1/x)，x = 生命上限-1，结果保留三位小数。
     ///     （生命上限 8 时：满血 ×0.512、5 血 ×1.000、1 血 ×2.441）
     ///   · 玩家每次命中敌人有 1s 内置 CD 的骰子：按当前血量分档概率扣 1 血（不吃护盾）/ 回 1 血。
-    ///     扣血触发时，本次攻击对范围内随机一只敌人追加 0.5 × 普通怪基础血量 × 层数缩放 的伤害
+    ///     扣血触发时，本次攻击对范围内随机一只敌人追加 0.15 × 普通怪基础血量 × 层数缩放 的伤害
     ///     （不吃任何增伤，也不看目标自己的生命上限）。
     /// 主动（左 Alt）：
     ///   · 每对敌人造成「普通怪当前生命上限 × 3」点伤害 +1 充能，上限 = 玩家生命上限 - 1（8 血时即 7）
@@ -22,7 +22,7 @@ namespace EchoPuzzle.Dungeon
         private const float FullHealthMul = 0.512f;
         private const float PerHpFactor   = 1.25f;
         private const int   StagePower    = 7;
-        private const float BonusDamageRatio = 0.5f;
+        private const float BonusDamageRatio = 0.15f;
         private const float RollCooldown   = 1f;
 
         /// <summary>
@@ -35,6 +35,9 @@ namespace EchoPuzzle.Dungeon
         {
             if (hp > 0f) s_NormalMonsterBaseHealth = hp;
         }
+
+        /// <summary>普通怪基础血量（没乘层数）。血蓝转换那条"每造成多少伤害回蓝"也用它。</summary>
+        public static float NormalMonsterBaseHealth => s_NormalMonsterBaseHealth;
 
         public static DungeonHealthDanceSkill Instance { get; private set; }
 
@@ -51,7 +54,7 @@ namespace EchoPuzzle.Dungeon
             => Mathf.Max(1f, 2f * s_NormalMonsterBaseHealth * DungeonBuffState.StageScale);
 
         /// <summary>
-        /// 骰子扣血时追加的那一下伤害：0.5 × 普通怪基础血量 × 层数缩放。
+        /// 骰子扣血时追加的那一下伤害：0.15 × 普通怪基础血量 × 层数缩放。
         /// ★ 和目标的实际血量无关（不吃「生命值 ×2」被动的影响）。
         /// </summary>
         public static float BonusDamage

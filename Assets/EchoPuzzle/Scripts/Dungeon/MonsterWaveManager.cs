@@ -78,6 +78,7 @@ namespace EchoPuzzle.Dungeon
         /// </summary>
         private readonly List<DungeonPrefabIndex.BossEntry> m_BossPool
             = new List<DungeonPrefabIndex.BossEntry>(8);
+
         private Transform  m_Root;
         private readonly List<PuzzleMonster> m_Wave = new List<PuzzleMonster>(16);
         private Coroutine m_WaveRoutine;
@@ -181,12 +182,7 @@ namespace EchoPuzzle.Dungeon
                 }
             }
 
-            if (m_BossPool.Count > 0)
-            {
-                Debug.Log($"[怪物潮] boss 池共 {m_BossPool.Count} 只：" +
-                          string.Join(" / ", m_BossPool.ConvertAll(e => e.prefab.name)));
-                return;
-            }
+            if (m_BossPool.Count > 0) return;
 
             // ---- 兜底：只有曼陀罗 ----
             GameObject fallback = Resources.Load<GameObject>("EchoRuntime/BossMandala");
@@ -216,13 +212,19 @@ namespace EchoPuzzle.Dungeon
                 "boss 挑战不会刷 boss。");
         }
 
-        /// <summary>从 boss 池里随机抽一只（池空返回 null）。</summary>
+        /// <summary>
+        /// 从 boss 池里随机抽一只（池空返回 null）。
+        /// 池里有几只就等概率抽几只，不排除上一只。
+        /// </summary>
         private DungeonPrefabIndex.BossEntry PickBoss()
         {
-            if (m_BossPool.Count == 0) return null;
+            int count = m_BossPool.Count;
 
-            // ★ Random.Range(int,int) 是 [min, max)，正好覆盖整个池
-            return m_BossPool[Random.Range(0, m_BossPool.Count)];
+            if (count == 0) return null;
+
+            int pick = Random.Range(0, count);
+
+            return m_BossPool[pick];
         }
 
         // ---------------------------------------------------------------- 事件
@@ -328,6 +330,7 @@ namespace EchoPuzzle.Dungeon
 
 
             zone.Finish();
+
             m_WaveRoutine = null;
         }
 
@@ -369,6 +372,19 @@ namespace EchoPuzzle.Dungeon
         private PuzzleMonster SpawnBoss(Vector3 pos, DungeonPrefabIndex.BossEntry entry)
         {
             if (entry == null || entry.prefab == null) return null;
+
+            // ★ 出生点先吸附到 boss 那张 NavMesh 上（半径 1.6 的网）。
+            //   原来直接把格子中心当出生点，PuzzleMonster.EnsureAgent() 里会再
+            //   "吸到最近的可走点"——如果那里不在网上，boss 会在**出场后**横跳一段距离，
+            //   看起来就是瞬移。这里提前吸好，出场位置就是最终位置。
+            var bossFilter = new UnityEngine.AI.NavMeshQueryFilter
+            {
+                agentTypeID = EchoPuzzle.NavMeshRuntimeBaker.BossAgentTypeID,
+                areaMask    = UnityEngine.AI.NavMesh.AllAreas,
+            };
+
+            if (UnityEngine.AI.NavMesh.SamplePosition(pos, out UnityEngine.AI.NavMeshHit snap, 6f, bossFilter))
+                pos = new Vector3(snap.position.x, pos.y, snap.position.z);
 
             s_Counter++;
 
@@ -416,9 +432,9 @@ namespace EchoPuzzle.Dungeon
             //   子弹自带的 4 米圆柱（0~4）够不到球体上沿，所以给 boss 单独 8 米的判定高度。
             monster.dungeonHurtHeight = 8f;
 
-            // ★ 受击圆柱直径 7 米（半径 3.5）★
-            //   普通怪的圆柱半径是 1 米，boss 球半径 1.5 米，所以单独覆盖。
-            monster.dungeonHurtRadius = 3.5f;
+            // ★ 受击圆柱半径 2 米 ★
+            //   普通怪的圆柱半径是 1 米，boss 球半径 1.5 米，所以单独覆盖成 2 米。
+            monster.dungeonHurtRadius = 2f;
 
             // ★★ 第十二周：曼陀罗魔花本体 ★★
             //
@@ -439,14 +455,34 @@ namespace EchoPuzzle.Dungeon
             // ★ 刷出即已知玩家坐标（技能瞄准、视线检测都用得到）
             enemy.NoticePlayerNow();
 
-            DungeonBoss boss = go.GetComponent<DungeonBoss>();
-            if (boss == null) boss = go.AddComponent<DungeonBoss>();
-            boss.Setup(monster, enemy);
+            // ★★ 第十三周：按 entry.kind 挂不同的 boss 脚本 ★★
+            //
+            //   ★ 这里**只挂脚本 + 调 Setup**，不再覆盖任何数值
+            //     （血量 / 伤害 / 冷却一律读 prefab，上次的覆写就是这么来的）。
+            switch (entry.kind)
+            {
+                case DungeonPrefabIndex.BossEntry.BossKind.Shaman:
+                {
+                    DungeonBossShaman shaman = go.GetComponent<DungeonBossShaman>();
+                    if (shaman == null) shaman = go.AddComponent<DungeonBossShaman>();
+                    shaman.Setup(monster, enemy);
+                    break;
+                }
+
+                default:
+                {
+                    DungeonBoss boss = go.GetComponent<DungeonBoss>();
+                    if (boss == null) boss = go.AddComponent<DungeonBoss>();
+                    boss.Setup(monster, enemy);
+                    break;
+                }
+            }
 
             // 血量复位（并推一次事件给血条）
             monster.DungeonResetHealth();
 
             m_Wave.Add(monster);
+
             return monster;
         }
 
@@ -480,7 +516,6 @@ namespace EchoPuzzle.Dungeon
                 SpawnMonster(pos);
                 spawned++;
             }
-
         }
 
         private void SpawnMonster(Vector3 pos)

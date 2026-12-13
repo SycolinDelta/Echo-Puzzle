@@ -469,6 +469,14 @@ namespace EchoPuzzle.Dungeon
                     break;
                 }
 
+                case DungeonPrefabIndex.BossEntry.BossKind.Zulan:
+                {
+                    DungeonBossZulan zulan = go.GetComponent<DungeonBossZulan>();
+                    if (zulan == null) zulan = go.AddComponent<DungeonBossZulan>();
+                    zulan.Setup(monster, enemy);
+                    break;
+                }
+
                 default:
                 {
                     DungeonBoss boss = go.GetComponent<DungeonBoss>();

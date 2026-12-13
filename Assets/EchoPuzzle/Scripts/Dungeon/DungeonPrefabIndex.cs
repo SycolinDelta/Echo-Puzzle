@@ -47,6 +47,7 @@ namespace EchoPuzzle.Dungeon
             {
                 Mandala = 0,   // 曼陀罗魔花 -> DungeonBoss
                 Shaman  = 1,   // 哥布林祭师 -> DungeonBossShaman
+                Zulan   = 2,   // 巨像祖兰   -> DungeonBossZulan
             }
 
             [Tooltip("boss prefab：Assets/EchoPuzzle/Prefabs/ 下的那一份")]

@@ -595,8 +595,10 @@ namespace EchoPuzzle.Dungeon
                     Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
 
                     // "长条"：小半径 + 高速，看起来是一条条细长的弹
+                    // ★ 用青色：和曼陀罗的粉色泡泡（飞花流叶）区分开，
+                    //   免得排查时把两招搞混
                     FireBullet(dir, longBarSpeed, longBarDamage, 0.18f,
-                               new Color(1f, 0.55f, 0.75f, 1f), true);
+                               new Color(0.35f, 1f, 0.95f, 1f), true);
                 }
 
                 if (w < waves - 1)

@@ -38,6 +38,14 @@ namespace EchoPuzzle.Dungeon
 
         private float m_TickInterval = 0.25f;
 
+        /// <summary>
+        /// 这道激光最多能命中同一个目标几次（0 = 不限）。
+        /// ★ 旋转激光扫过玩家时如果每 0.25 秒都结算一次，伤害会高到不讲理，
+        ///   所以默认每道激光只打 1 次。
+        /// </summary>
+        private int m_MaxDamageTicks;
+        private int m_DamageTicks;
+
         private float m_Time;
         private float m_NextTick;
 
@@ -70,7 +78,8 @@ namespace EchoPuzzle.Dungeon
                                              float chargeSeconds, float fireSeconds,
                                              Transform follow = null,
                                              float rotateDegPerSecond = 0f,
-                                             Color color = default(Color))
+                                             Color color = default(Color),
+                                             int maxDamageTicks = 1)
         {
             var go = new GameObject("[怪物技能] 激光");
 
@@ -85,6 +94,7 @@ namespace EchoPuzzle.Dungeon
             beam.m_FireSeconds   = Mathf.Max(0.05f, fireSeconds);
             beam.m_Follow  = follow;
             beam.m_RotateDegPerSecond = rotateDegPerSecond;
+            beam.m_MaxDamageTicks = Mathf.Max(0, maxDamageTicks);
 
             beam.BuildLine(color);
             beam.ApplyOrigin();
@@ -193,6 +203,9 @@ namespace EchoPuzzle.Dungeon
 
         private void TickDamage(float dt)
         {
+            // 已经打够次数了 -> 这道激光对玩家不再有威胁（纯视觉）
+            if (m_MaxDamageTicks > 0 && m_DamageTicks >= m_MaxDamageTicks) return;
+
             if (m_Time < m_NextTick) return;
 
             m_NextTick = m_Time + Mathf.Max(0.05f, m_TickInterval);
@@ -211,6 +224,7 @@ namespace EchoPuzzle.Dungeon
             if (d > m_Width * 0.5f + PlayerRadius) return;
 
             s_Player.TakeDamage(m_Damage);
+            m_DamageTicks++;
         }
 
         private static float DistancePointToSegment(Vector3 p, Vector3 a, Vector3 b)

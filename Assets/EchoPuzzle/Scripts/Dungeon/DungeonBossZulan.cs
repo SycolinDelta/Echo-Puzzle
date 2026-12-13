@@ -119,10 +119,11 @@ namespace EchoPuzzle.Dungeon
 
         [Header("五重旋转激光")]
         [Min(1)] public int rotatingCount = 5;
-        [Min(1)] public int rotatingDamage = 5;
+        [Tooltip("每道激光对玩家只结算一次（扫过去就是一下），所以这个值别按 0.25 秒连乘")]
+        [Min(1)] public int rotatingDamage = 3;
         [Min(0.2f)] public float rotatingSeconds = 2.2f;
-        [Tooltip("顺时针旋转速度（度/秒，负数 = 逆时针）")]
-        public float rotatingDegPerSecond = -70f;
+        [Tooltip("顺时针旋转速度（度/秒，负数 = 逆时针）。越接近 0 越慢、越好躲")]
+        public float rotatingDegPerSecond = -38f;
         [Tooltip("旋转激光期间同时撒的子弹数量（每轮）")]
         [Min(0)] public int rotatingBullets = 6;
         [Min(1)] public int rotatingBulletDamage = 2;
@@ -628,7 +629,8 @@ namespace EchoPuzzle.Dungeon
                     laserLength, laserWidth, parallelDamage,
                     parallelCharge, parallelFire,
                     null, 0f,
-                    new Color(1f, 0.4f, 0.35f, 1f));
+                    new Color(1f, 0.4f, 0.35f, 1f),
+                    maxDamageTicks: 1);
             }
 
             yield return null;
@@ -652,7 +654,8 @@ namespace EchoPuzzle.Dungeon
                     laserLength, laserWidth, rotatingDamage,
                     0.6f, seconds,
                     transform, rotatingDegPerSecond,
-                    new Color(1f, 0.5f, 0.25f, 1f));
+                    new Color(1f, 0.5f, 0.25f, 1f),
+                    maxDamageTicks: 1);
             }
 
             // 期间撒子弹

@@ -416,6 +416,11 @@ namespace EchoPuzzle.Dungeon
             skills.RollOnSpawn(enemy, monster, DungeonBuffState.StageIndex,
                                entry.template, false);
 
+            // ★★ boss 的技能全部由各自的 boss 脚本驱动，模板技能系统必须静默 ★★
+            //   否则「蓄力 -> 随机放一个技能」这条通路一旦漏触发，
+            //   就会冒出曼陀罗模板里的毒针 / 螺旋 / 泡泡，看起来像串了别的 boss。
+            skills.autoTrigger = false;
+
             // ★ boss 出场站桩（三阶段会由各自的 boss 脚本解除）★
             //   两个开关一起置位：DungeonEnemy 那边跳过"找射击位 / 靠近"的移动状态机
             //   （但仍每帧算视线），PuzzleMonster 那边直接不执行 MoveTowardTarget，

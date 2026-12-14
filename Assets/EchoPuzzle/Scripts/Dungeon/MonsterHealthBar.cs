@@ -253,6 +253,9 @@ namespace EchoPuzzle.Dungeon
             // ★ 第十三周：哥布林祭师用的是另一个脚本，同样要算 boss
             if (m_Boss == null) m_Boss = GetComponent<DungeonBossShaman>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossShaman>();
+            // ★ 第十四周：巨像祖兰是第三个 boss 脚本，漏了它血条就不会钉在屏幕顶部
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossZulan>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossZulan>();
 
             float now = Time.unscaledTime;
 
@@ -325,9 +328,13 @@ namespace EchoPuzzle.Dungeon
             if (m_Cam == null) m_Cam = Camera.main;
             if (m_Cam == null) return;
 
-            // ★ boss 判定：只有 BossMandala 才走"钉在屏幕正上方"那套
+            // ★ boss 判定：只有 boss 才走"钉在屏幕正上方"那套
             if (m_Boss == null) m_Boss = GetComponent<DungeonBoss>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBoss>();
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossShaman>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossShaman>();
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossZulan>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossZulan>();
 
             // ★ 大怪（boss）整体放大：血条长度 / 厚度 / 离头顶的距离 / 图标
             float hs = HudScale();

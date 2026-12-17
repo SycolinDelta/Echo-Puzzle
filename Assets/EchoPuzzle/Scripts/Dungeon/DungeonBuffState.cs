@@ -862,6 +862,33 @@ namespace EchoPuzzle.Dungeon
 
         public static int StageIndex => s_StageIndex;
 
+        /// <summary>每 5 层算一章（1~5 层 = 1-1 ~ 1-5，6~10 层 = 2-1 ~ 2-5）。</summary>
+        public const int FloorsPerChapter = 5;
+
+        /// <summary>
+        /// 把"第几层"拆成 x-y 的形式（都从 1 开始）：
+        ///   1..5   -> 1-1 .. 1-5
+        ///   6..10  -> 2-1 .. 2-5
+        ///   ...
+        /// </summary>
+        public static void StageCode(int stageIndex, out int chapter, out int floorInChapter)
+        {
+            int n = Mathf.Max(1, stageIndex) - 1;
+
+            chapter        = n / FloorsPerChapter + 1;
+            floorInChapter = n % FloorsPerChapter + 1;
+        }
+
+        /// <summary>当前层的 x-y 文本，例如 "3-1"。</summary>
+        public static string CurrentStageCode()
+        {
+            StageCode(s_StageIndex, out int x, out int y);
+            return $"{x}-{y}";
+        }
+
+        /// <summary>"这一层是不是已经进入第 3-1 章之后"（含 3-1 本身，即第 11 层起）。</summary>
+        public static bool IsAtLeastChapter3 => s_StageIndex >= 2 * FloorsPerChapter + 1;
+
         /// <summary>设置当前层号（1 起）。第 5/10 层会顺带升级模板。</summary>
         public static void SetStage(int stageIndex)
         {

@@ -25,7 +25,7 @@ namespace EchoPuzzle.Dungeon
     ///   ★ 站桩不动、没有被动
     ///   ★ 初始 480 血，每层 ×1.25（由 PuzzleMonster.DungeonMaxHealth 自动算）
     ///   ★ 半血进二阶段：给玩家一次性 120 点回蓝
-    ///   ★ 击杀奖励：80 回蓝 + 60 金币，回蓝随层 ×1.2、金币随层 ×1.25
+    ///   ★ 击杀奖励：80 回蓝 + 60 金币，回蓝随层 ×1.2、金币固定不随层增长
     /// </summary>
     [AddComponentMenu("Echo Puzzle/Dungeon/Dungeon Boss")]
     public sealed class DungeonBoss : MonoBehaviour
@@ -98,7 +98,7 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("击杀回蓝（会再乘层数缩放）")]
         [Min(0)] public int manaReward = 80;
 
-        [Tooltip("击杀金币（总数，会再乘层数缩放）")]
+        [Tooltip("击杀金币（总数，固定不随层数增长）")]
         [Min(0)] public int goldReward = 60;
 
         [Header("技能数值")]
@@ -637,11 +637,9 @@ namespace EchoPuzzle.Dungeon
             {
                 // PuzzleMonster.DungeonDie() 已经按普通怪给了一份（goldPerKill），
                 // 这里补差价，保证 boss 的**总**收入就是 goldReward。
-                // ★ 金币跟**血量那条 1.3** 的层缩放走，不跟回蓝的 1.2。
-                float goldScale = Mathf.Max(1f, DungeonBuffState.StageScale);
-
+                // ★ 击杀金币固定，不随层数增长（只有血量 / 回蓝跟层缩放）。
                 int already = Mathf.Max(0, gold.goldPerKill);
-                gold.Add(Mathf.Max(0, Mathf.RoundToInt(goldReward * goldScale) - already));
+                gold.Add(Mathf.Max(0, goldReward - already));
             }
 
         }

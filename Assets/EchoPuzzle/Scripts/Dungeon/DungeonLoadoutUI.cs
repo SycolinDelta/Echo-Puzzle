@@ -82,6 +82,32 @@ namespace EchoPuzzle.Dungeon
         private string m_Hint = "";
         private float  m_HintUntil;
 
+        // ------------------------------------------------------------------ 滚动
+
+        /// <summary>滚动时鼠标滚轮一格滚多少像素。</summary>
+        private const float ScrollWheelStep = 90f;
+
+        /// <summary>右侧滚动条的宽度（三栏共用同一宽度）。</summary>
+        private const float ScrollBarW = 12f;
+
+        /// <summary>滚动条滑块的最小高度。</summary>
+        private const float ScrollThumbMinH = 36f;
+
+        // 滚动条所属栏（同一时刻只可能拖一根）
+        private const int BarNone   = -1;
+        private const int BarBag    = 0;
+        private const int BarTmplA  = 1;
+        private const int BarTmplB  = 2;
+
+        private float m_BagScroll;
+        private readonly float[] m_TmplScroll = new float[DungeonBuffState.TemplateCount];
+
+        /// <summary>正在被拖拽的滚动条（BarNone = 没在拖）。</summary>
+        private int   m_DragBar = BarNone;
+
+        /// <summary>按下时鼠标到滑块顶端的距离，拖动时保持这个偏移。</summary>
+        private float m_DragGrab;
+
         // ------------------------------------------------------------------ 生命周期
 
         private void Awake()
@@ -153,6 +179,7 @@ namespace EchoPuzzle.Dungeon
 
             IsOpen = true;
             m_Selected = null;
+            m_DragBar  = BarNone;
 
             m_PrevTimeScale = Time.timeScale;
             Time.timeScale  = 0f;
@@ -167,6 +194,7 @@ namespace EchoPuzzle.Dungeon
 
             IsOpen = false;
             m_Selected = null;
+            m_DragBar  = BarNone;
 
             Time.timeScale = m_PrevTimeScale <= 0.0001f ? 1f : m_PrevTimeScale;
 
@@ -178,6 +206,143 @@ namespace EchoPuzzle.Dungeon
         {
             m_Hint      = text ?? "";
             m_HintUntil = Time.unscaledTime + 2.5f;
+        }
+
+        // ------------------------------------------------------------------ 滚动实现
+
+        /// <summary>
+        /// 一栏的滚动：处理滚轮 + 画右侧滚动条 + 拖拽，返回新的滚动值。
+        ///
+        /// ★ 不用 GUI.BeginGroup / BeginScrollView：
+        ///   这两个会把 Event.current.mousePosition 换成组内坐标，
+        ///   而本文件的槽位命中判定是拿 mousePosition 直接和屏幕坐标的矩形比的，
+        ///   一旦坐标被换掉，点哪个格子都会错位。
+        ///   所以改成"自己算偏移 + 逐行裁剪"：完全看不见的行直接不画、也不收点击。
+        /// </summary>
+        /// <param name="barId">这一栏的滚动条编号（BarBag / BarTmplA / BarTmplB）</param>
+        /// <param name="view">内容可见区域</param>
+        /// <param name="bar">滚动条区域（在 view 右边）</param>
+        /// <param name="scroll">当前滚动值（像素）</param>
+        /// <param name="contentH">内容总高度</param>
+        /// <param name="viewH">可见高度</param>
+        private float ScrollColumn(int barId, Rect view, Rect bar,
+                                   float scroll, float contentH, float viewH)
+        {
+            float maxScroll = Mathf.Max(0f, contentH - viewH);
+
+            scroll = Mathf.Clamp(scroll, 0f, maxScroll);
+
+            Event e = Event.current;
+
+            // ---- 滚轮：鼠标在这一栏里就滚 ----
+            if (maxScroll > 0.0001f && view.Contains(e.mousePosition) &&
+                e.type == EventType.ScrollWheel)
+            {
+                scroll = Mathf.Clamp(scroll + e.delta.y * ScrollWheelStep, 0f, maxScroll);
+                e.Use();
+            }
+
+            // ---- 滚动条 ----
+            if (maxScroll > 0.0001f)
+            {
+                // 轨道底色
+                Color prev = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, 0.05f);
+                GUI.DrawTexture(bar, m_Pixel);
+                GUI.color = prev;
+
+                float thumbH = Mathf.Clamp(viewH * viewH / Mathf.Max(1f, contentH),
+                                           Mathf.Min(ScrollThumbMinH, bar.height),
+                                           bar.height);
+
+                float t     = scroll / maxScroll;                       // 0..1
+                float thumbY = bar.y + t * (bar.height - thumbH);
+
+                var thumb = new Rect(bar.x + 1f, thumbY, bar.width - 2f, thumbH);
+
+                bool overThumb = thumb.Contains(e.mousePosition);
+                bool overTrack = bar.Contains(e.mousePosition);
+
+                // 按下：抓滑块 / 点空白跳到那里
+                if (e.type == EventType.MouseDown && e.button == 0 && overTrack && m_DragBar == BarNone)
+                {
+                    if (overThumb)
+                    {
+                        m_DragGrab = e.mousePosition.y - thumb.y;
+                    }
+                    else
+                    {
+                        m_DragGrab = thumbH * 0.5f;
+
+                        float rel = (e.mousePosition.y - bar.y - m_DragGrab) /
+                                    Mathf.Max(1f, bar.height - thumbH);
+
+                        scroll = Mathf.Clamp01(rel) * maxScroll;
+                    }
+
+                    m_DragBar = barId;
+                    e.Use();
+                }
+
+                // 拖动
+                if (m_DragBar == barId && e.type == EventType.MouseDrag)
+                {
+                    float rel = (e.mousePosition.y - m_DragGrab - bar.y) /
+                                Mathf.Max(1f, bar.height - thumbH);
+
+                    scroll = Mathf.Clamp01(rel) * maxScroll;
+                    e.Use();
+                }
+
+                // 画滑块
+                prev = GUI.color;
+                GUI.color = overThumb || m_DragBar == barId
+                    ? new Color(1f, 1f, 1f, 0.75f)
+                    : new Color(1f, 1f, 1f, 0.42f);
+                GUI.DrawTexture(thumb, m_Pixel);
+                GUI.color = prev;
+            }
+
+            // 松手：停止拖动（要放在最后，保证本帧的拖动已经生效）
+            if (m_DragBar == barId && e.type == EventType.MouseUp)
+                m_DragBar = BarNone;
+
+            // 内容变短到不需要滚动时，直接回到顶端
+            if (maxScroll <= 0.0001f)
+            {
+                if (m_DragBar == barId) m_DragBar = BarNone;
+                scroll = 0f;
+            }
+
+            return scroll;
+        }
+
+        /// <summary>这一行是否**完整**落在可见区域里（不完整的行不画，避免半行卡在边框上）。</summary>
+        private static bool RowVisible(float y, float h, Rect view)
+        {
+            return y >= view.y - 0.01f && y + h <= view.yMax + 0.01f;
+        }
+
+        /// <summary>
+        /// 在这个宽度下，"一行正好放 5 个格子"对应的格子边长。
+        ///
+        /// ★ 格子越小一行能放越多，所以从大到小试，第一次满足 per >= 5 的尺寸
+        ///   就是"每行能容下五个方框"的最大尺寸 —— 格子不允许再比它小。
+        /// </summary>
+        private static float MinSlotForFivePerLine(float availW)
+        {
+            const float MaxSlot = 132f;
+            const float MinSlot = 24f;
+
+            for (float s = MaxSlot; s >= MinSlot; s -= 1f)
+            {
+                float g   = Mathf.Max(4f, s * 0.10f);
+                int   per = Mathf.Max(1, Mathf.FloorToInt((availW + g) / (s + g)));
+
+                if (per >= 5) return s;
+            }
+
+            return MinSlot;
         }
 
         // ------------------------------------------------------------------ 绘制
@@ -324,7 +489,16 @@ namespace EchoPuzzle.Dungeon
                 counts.Add(RedVirtualCount);
             }
 
-            float y = area.y;
+            // ★★ 滚动：可见区域扣掉右边那条滚动条 ★★
+            var view = new Rect(area.x, area.y, area.width - ScrollBarW - 6f, area.height);
+            var bar  = new Rect(area.xMax - ScrollBarW, area.y, ScrollBarW, area.height);
+
+            // 内容总高度：每行 44 + 行距 6（最后一行后面那 6 不算）
+            float contentH = defs.Count > 0 ? defs.Count * 50f - 6f : 0f;
+
+            m_BagScroll = ScrollColumn(BarBag, view, bar, m_BagScroll, contentH, area.height);
+
+            float y = area.y - m_BagScroll;
 
             if (defs.Count == 0)
             {
@@ -356,7 +530,14 @@ namespace EchoPuzzle.Dungeon
 
                 bool selected = m_Selected != null && m_Selected.def != null && m_Selected.def.id == d.id;
 
-                var row = new Rect(area.x, y, area.width, 44f);
+                var row = new Rect(view.x, y, view.width, 44f);
+
+                // ★ 完全看不见的行不画、也不收点击（滚动裁剪）
+                if (!RowVisible(row.y, row.height, view))
+                {
+                    y += 50f;
+                    continue;
+                }
 
                 if (GUI.Button(row, GUIContent.none, m_ClickArea) && usable)
                 {
@@ -405,8 +586,6 @@ namespace EchoPuzzle.Dungeon
                 GUI.color = prev;
 
                 y += 50f;
-
-                if (y > area.yMax - 44f) break;
             }
         }
 
@@ -441,18 +620,30 @@ namespace EchoPuzzle.Dungeon
             const float labelW  = 150f;
             const float padX    = 16f;
 
-            float y      = area.y + headerH;
-            float availH = area.height - headerH - 12f;
+            float viewTop = area.y + headerH;
+            float availH  = area.height - headerH - 12f;
 
+            // 右边留一条滚动条的位置，格子区不压到它
             float boxX0  = area.x + padX + labelW;
-            float maxX   = area.xMax - 14f;
+            float maxX   = area.xMax - 6f - ScrollBarW;
             float availW = maxX - boxX0;
 
-            // ★ 找一个"能塞进这个区域的最大格子尺寸" —— 区域越大字就越大
-            float slot = 40f;
-            float gap  = 6f;
+            // ★★ 格子最多只缩到"每行正好放 5 个"的大小 ★★
+            //
+            //   需求："两个模板在插件槽位增加时会慢慢压缩槽位方框大小。
+            //         我希望这个方框最多压缩至每行能容下五个方框的大小，
+            //         当背包和两个模板中东西过多，导致显示不下时，
+            //         该栏右侧会出现一个滚动条，可以通过滚轮或鼠标拖拽来上下滑动页面。"
+            //
+            //   ★ 所以下界不是固定数字，而是按当前栏宽算出来的"5 个一排"的尺寸；
+            //     缩到这个尺寸还装不下 -> 不再缩，改用滚动条。
+            float minSlot = MinSlotForFivePerLine(availW);
 
-            for (float s = 132f; s >= 40f; s -= 2f)
+            // ★ 找一个"能塞进这个区域的最大格子尺寸" —— 区域越大字就越大
+            float slot = minSlot;
+            float gap  = Mathf.Max(4f, minSlot * 0.10f);
+
+            for (float s = 132f; s >= minSlot; s -= 2f)
             {
                 float g   = Mathf.Max(4f, s * 0.10f);
                 int   per = Mathf.Max(1, Mathf.FloorToInt((availW + g) / (s + g)));
@@ -476,6 +667,29 @@ namespace EchoPuzzle.Dungeon
 
             int perLine = Mathf.Max(1, Mathf.FloorToInt((availW + gap) / (slot + gap)));
 
+            // ---- 内容总高度 + 滚动 ----
+            float contentH = 0f;
+
+            for (int c = 0; c < SlotRules.ColorCount; c++)
+            {
+                int cap   = st.CapOf(template, (PluginColor)c);
+                int lines = Mathf.Max(1, Mathf.CeilToInt(cap / (float)perLine));
+
+                contentH += lines * slot + (lines - 1) * gap + slot * 0.22f;
+            }
+
+            contentH = Mathf.Max(0f, contentH - slot * 0.22f);
+
+            var view = new Rect(area.x, viewTop, area.width, availH);
+            var bar  = new Rect(area.xMax - ScrollBarW - 4f, viewTop, ScrollBarW, availH);
+
+            int barId = template == 0 ? BarTmplA : BarTmplB;
+
+            m_TmplScroll[template] = ScrollColumn(barId, view, bar,
+                                                  m_TmplScroll[template], contentH, availH);
+
+            float y = viewTop - m_TmplScroll[template];
+
             for (int c = 0; c < SlotRules.ColorCount; c++)
             {
                 var color = (PluginColor)c;
@@ -494,21 +708,26 @@ namespace EchoPuzzle.Dungeon
 
                 // ★ 行标签的矩形必须和第一行格子**完全同高同起点**，
                 //   否则文字会看起来比格子高/低半格，像是"对不上"。
-                GUI.Label(new Rect(area.x + padX, y, labelW - 8f, slot),
-                          $"{SlotRules.NameOf(color)} {used}/{cap}", m_RowStyle);
+                // ★ 第一行被滚出可见区域时标签也不画（否则会压在标题上）。
+                if (RowVisible(y, slot, view))
+                {
+                    GUI.Label(new Rect(area.x + padX, y, labelW - 8f, slot),
+                              $"{SlotRules.NameOf(color)} {used}/{cap}", m_RowStyle);
+                }
 
                 GUI.color = cprev;
 
-                float bx = boxX0;
-                float by = y;
-
                 for (int i = 0; i < cap; i++)
                 {
-                    if (i > 0 && (i % perLine) == 0)
-                    {
-                        bx  = boxX0;
-                        by += slot + gap;
-                    }
+                    // ★ 按"第几行第几个"算位置，这样重排/滚动都不会错位
+                    int   col = i % perLine;
+                    int   row = i / perLine;
+
+                    float bx = boxX0 + col * (slot + gap);
+                    float by = y + row * (slot + gap);
+
+                    // ★ 完全看不见的格子不画、也不收点击（滚动裁剪）
+                    if (!RowVisible(by, slot, view)) continue;
 
                     var box = new Rect(bx, by, slot, slot);
 
@@ -584,8 +803,6 @@ namespace EchoPuzzle.Dungeon
                             Event.current.Use();
                         }
                     }
-
-                    bx += slot + gap;
                 }
 
                 y += lines * slot + (lines - 1) * gap + slot * 0.22f;

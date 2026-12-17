@@ -175,6 +175,11 @@ namespace EchoPuzzle.Dungeon
         private Texture2D m_MeteorTrail;   // BossShaman：黄色尾焰 / 光晕
         private Texture2D m_MeteorCore;    // BossShaman：深褐色球体
 
+        // ★ 第十四周：BossZulan —— 盾牌图标拆三层，依次叠画（银边 / 浅黑盾面 / 亮蓝记号）
+        private Texture2D m_ShieldRim;     // BossZulan：银色外圈
+        private Texture2D m_ShieldFace;    // BossZulan：浅黑盾面
+        private Texture2D m_ShieldMark;    // BossZulan：亮蓝圆环 + 上下两根竖线
+
         // ---- 显隐状态 ----
         //
         //   平时 alpha = 0（不可见）；血量变化后从 0 淡入到 1，
@@ -253,6 +258,9 @@ namespace EchoPuzzle.Dungeon
             // ★ 第十三周：哥布林祭师用的是另一个脚本，同样要算 boss
             if (m_Boss == null) m_Boss = GetComponent<DungeonBossShaman>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossShaman>();
+            // ★ 第十四周：巨像祖兰是第三个 boss 脚本，漏了它血条就不会钉在屏幕顶部
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossZulan>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossZulan>();
 
             float now = Time.unscaledTime;
 
@@ -325,9 +333,13 @@ namespace EchoPuzzle.Dungeon
             if (m_Cam == null) m_Cam = Camera.main;
             if (m_Cam == null) return;
 
-            // ★ boss 判定：只有 BossMandala 才走"钉在屏幕正上方"那套
+            // ★ boss 判定：只有 boss 才走"钉在屏幕正上方"那套
             if (m_Boss == null) m_Boss = GetComponent<DungeonBoss>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBoss>();
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossShaman>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossShaman>();
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossZulan>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossZulan>();
 
             // ★ 大怪（boss）整体放大：血条长度 / 厚度 / 离头顶的距离 / 图标
             float hs = HudScale();
@@ -573,10 +585,12 @@ namespace EchoPuzzle.Dungeon
             // ★★ boss 有专属图标，和普通怪那套模板图标分开 ★★
             //   曼陀罗 = 绿色八向箭头（从中心指向八个方向）
             //   祭师   = 黄色尾焰裹着深褐色球体的陨石（从右上往左下坠）
+            //   祖兰   = 银边浅黑盾牌 + 亮蓝圆环 / 竖线
             if (m_Boss != null)
             {
-                if (m_Boss is DungeonBossShaman) DrawMeteorIcon(cx, cy, size);
-                else                            DrawEightArrowsIcon(cx, cy, size);
+                if (m_Boss is DungeonBossShaman)      DrawMeteorIcon(cx, cy, size);
+                else if (m_Boss is DungeonBossZulan)  DrawShieldIcon(cx, cy, size);
+                else                                  DrawEightArrowsIcon(cx, cy, size);
 
                 GUI.color = prev;
                 DrawPassiveIcons(cx, cy, size);
@@ -674,6 +688,29 @@ namespace EchoPuzzle.Dungeon
 
             GUI.color = new Color(0.34f, 0.19f, 0.09f, m_MarkerAlpha);
             GUI.DrawTexture(r, m_MeteorCore);
+        }
+
+        /// <summary>
+        /// 祖兰的图标：一面盾牌 —— 银色外圈 + 浅黑盾面 + 亮蓝空心圆环，
+        /// 圆环正上 / 正下各伸一根同宽竖线顶到银边内侧（不压银边）。
+        /// ★ 只有浅黑 / 银 / 亮蓝三种纯色，不做任何渐变，所以拆成三层蒙版依次叠画。
+        /// </summary>
+        private void DrawShieldIcon(float cx, float cy, float size)
+        {
+            if (m_ShieldRim == null)  m_ShieldRim  = MakeShieldRim();
+            if (m_ShieldFace == null) m_ShieldFace = MakeShieldFace();
+            if (m_ShieldMark == null) m_ShieldMark = MakeShieldMark();
+
+            var r = new Rect(cx - size * 0.5f, cy - size * 0.5f, size, size);
+
+            GUI.color = new Color(0.788f, 0.804f, 0.831f, m_MarkerAlpha);
+            GUI.DrawTexture(r, m_ShieldRim);
+
+            GUI.color = new Color(0.106f, 0.110f, 0.118f, m_MarkerAlpha);
+            GUI.DrawTexture(r, m_ShieldFace);
+
+            GUI.color = new Color(0.122f, 0.620f, 1f, m_MarkerAlpha);
+            GUI.DrawTexture(r, m_ShieldMark);
         }
 
         /// <summary>
@@ -1234,6 +1271,184 @@ namespace EchoPuzzle.Dungeon
                         float r  = Mathf.Sqrt(fx * fx + fy * fy);
 
                         if (r > radius) continue;
+
+                        px[y * s + x] = new Color(1f, 1f, 1f, 1f);
+                    }
+                }
+            });
+        }
+
+        // ---------------------------------------------------------------- 祖兰的盾牌蒙版
+        //
+        //   设计尺寸按 512×512 量（和 Art\make_zulan_icon.ps1 同一套坐标），
+        //   这里除以 512 换成 0~1 的蒙版坐标。
+        //   注意蒙版坐标原点在左下、y 向上；设计稿 y 是向下的，所以取 1 - y/512。
+
+        /// <summary>
+        /// 盾牌轮廓（蒙版坐标，原点左下）。
+        ///
+        /// 上边缘是两段二次曲线，控制点压在弦的下方，因此两段弧都朝盾牌内侧凹，
+        /// 在正上方收成一个尖角；左右两侧向下收拢，底部收到一个尖。
+        /// kx / ky = 1 得到外轮廓；缩到 (0.865, 0.90) 就是银色边的内沿。
+        /// </summary>
+        private static Vector2[] BuildShieldPolygon(float kx, float ky)
+        {
+            var pts = new System.Collections.Generic.List<Vector2>();
+
+            // 上边缘：左肩 (96,100) -> 尖角 (256,56) -> 右肩 (416,100)
+            // 控制点 (176,140) / (336,140) 的 y 比弦还大（设计稿里更靠下）= 向盾内凹
+            AddQuadCurve(pts, new Vector2(0.1875f, 0.8047f),
+                              new Vector2(0.3438f, 0.7266f),
+                              new Vector2(0.5000f, 0.8906f), 24);
+
+            AddQuadCurve(pts, new Vector2(0.5000f, 0.8906f),
+                              new Vector2(0.6563f, 0.7266f),
+                              new Vector2(0.8125f, 0.8047f), 24);
+
+            // 右侧：(416,100) -C(424,210)- C(356,378) -> 底部尖 (256,456)
+            AddCubicCurve(pts, new Vector2(0.8125f, 0.8047f),
+                               new Vector2(0.8281f, 0.5898f),
+                               new Vector2(0.6953f, 0.2617f),
+                               new Vector2(0.5000f, 0.1094f), 28);
+
+            // 左侧镜像回到左肩
+            AddCubicCurve(pts, new Vector2(0.5000f, 0.1094f),
+                               new Vector2(0.3047f, 0.2617f),
+                               new Vector2(0.1719f, 0.5898f),
+                               new Vector2(0.1875f, 0.8047f), 28);
+
+            if (Mathf.Approximately(kx, 1f) && Mathf.Approximately(ky, 1f))
+                return pts.ToArray();
+
+            var scaled = new Vector2[pts.Count];
+
+            for (int i = 0; i < pts.Count; i++)
+            {
+                scaled[i] = new Vector2(0.5f + (pts[i].x - 0.5f) * kx,
+                                        0.5f + (pts[i].y - 0.5f) * ky);
+            }
+
+            return scaled;
+        }
+
+        /// <summary>二次贝塞尔采样（跳过起点，避免和上一段末点重复）。</summary>
+        private static void AddQuadCurve(System.Collections.Generic.List<Vector2> pts,
+                                         Vector2 a, Vector2 c, Vector2 b, int steps)
+        {
+            int start = pts.Count > 0 ? 1 : 0;
+
+            for (int i = start; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                float u = 1f - t;
+
+                pts.Add(a * (u * u) + c * (2f * u * t) + b * (t * t));
+            }
+        }
+
+        /// <summary>三次贝塞尔采样（跳过起点）。</summary>
+        private static void AddCubicCurve(System.Collections.Generic.List<Vector2> pts,
+                                          Vector2 a, Vector2 c1, Vector2 c2, Vector2 b, int steps)
+        {
+            int start = pts.Count > 0 ? 1 : 0;
+
+            for (int i = start; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                float u = 1f - t;
+
+                pts.Add(a * (u * u * u)
+                      + c1 * (3f * u * u * t)
+                      + c2 * (3f * u * t * t)
+                      + b * (t * t * t));
+            }
+        }
+
+        /// <summary>
+        /// 给多边形填透明度：alpha = 0 就是"擦掉"。
+        /// ★ 现有的 FillPolygon 只会把 alpha 写成 1，做银边需要能把内轮廓挖空，所以另开一个。
+        /// </summary>
+        private static void FillPolygonAlpha(Color[] px, int size, Vector2[] poly, float alpha)
+        {
+            for (int y = 0; y < size; y++)
+            {
+                float fy = (y + 0.5f) / size;
+
+                for (int x = 0; x < size; x++)
+                {
+                    float fx = (x + 0.5f) / size;
+
+                    if (!InsidePolygon(fx, fy, poly)) continue;
+
+                    px[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+        }
+
+        /// <summary>银色外圈：外轮廓填实，内轮廓挖空。</summary>
+        private static Texture2D MakeShieldRim()
+        {
+            Vector2[] outer = BuildShieldPolygon(1f, 1f);
+            Vector2[] inner = BuildShieldPolygon(0.865f, 0.90f);
+
+            return MakeMask(128, (px, s) =>
+            {
+                FillPolygonAlpha(px, s, outer, 1f);
+                FillPolygonAlpha(px, s, inner, 0f);
+            });
+        }
+
+        /// <summary>浅黑盾面：内轮廓填实。</summary>
+        private static Texture2D MakeShieldFace()
+        {
+            Vector2[] inner = BuildShieldPolygon(0.865f, 0.90f);
+
+            return MakeMask(128, (px, s) => FillPolygonAlpha(px, s, inner, 1f));
+        }
+
+        /// <summary>
+        /// 亮蓝记号：一个空心圆环 + 上下两根同宽竖线。
+        /// 全部裁在盾面（内轮廓）之内，所以竖线顶到的地方就是银边内侧，不会压银边。
+        /// </summary>
+        private static Texture2D MakeShieldMark()
+        {
+            Vector2[] face = BuildShieldPolygon(0.865f, 0.90f);
+
+            const float ringCx     = 0.5000f;   // 圆心 x = 256/512
+            const float ringCy     = 0.5156f;   // 圆心 y = 1 - 248/512
+            const float ringOuter  = 0.1445f;   // 外径 74/512
+            const float ringInner  = 0.1016f;   // 内径 (74-2*22)/512
+
+            const float barHalf    = 0.0215f;   // 竖线半宽 22/512 的一半
+            const float barUpperLo = 0.6582f;   // 上竖线下端 y = 1 - (248-74+8)/512
+            const float barUpperHi = 0.8516f;   // 上竖线上端 y = 1 - (100+8)/512
+            const float barLowerLo = 0.1484f;   // 下竖线下端 y = 1 - (456-8)/512
+            const float barLowerHi = 0.3711f;   // 下竖线上端 y = 1 - (248+74+8)/512
+
+            return MakeMask(128, (px, s) =>
+            {
+                for (int y = 0; y < s; y++)
+                {
+                    float fy = (y + 0.5f) / s;
+
+                    for (int x = 0; x < s; x++)
+                    {
+                        float fx = (x + 0.5f) / s;
+
+                        // 记号一律不许出盾面
+                        if (!InsidePolygon(fx, fy, face)) continue;
+
+                        float dx = fx - ringCx;
+                        float dy = fy - ringCy;
+                        float d  = Mathf.Sqrt(dx * dx + dy * dy);
+
+                        bool ring = d <= ringOuter && d >= ringInner;
+
+                        bool bar  = Mathf.Abs(dx) <= barHalf
+                                 && ((fy >= barUpperLo && fy <= barUpperHi)
+                                  || (fy >= barLowerLo && fy <= barLowerHi));
+
+                        if (!ring && !bar) continue;
 
                         px[y * s + x] = new Color(1f, 1f, 1f, 1f);
                     }

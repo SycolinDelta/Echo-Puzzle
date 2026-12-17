@@ -763,6 +763,58 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
         }
 
         /// <summary>
+        /// ★★ 模板权重（和 <see cref="s_TemplatePools"/> 里每个池子的顺序**一一对应**）★★
+        ///
+        ///   · 以前是"池子里等概率抽"（<c>rng.Next(pool.Length)</c>），没有任何权重。
+        ///   · 现在改成按权重抽：同一字母下的模板按这里的数字分概率。
+        ///   · 所有模板初始权重都是 1（= 仍然等概率），要调概率只改这里。
+        ///   · 带商店的出生房 TemplateYB 在进入 3-1 之后额外 ×<see cref="ShopRoomLateWeightMul"/>。
+        /// </summary>
+        private static readonly Dictionary<string, float[]> s_TemplateWeights
+            = CreateTemplateWeights();
+
+        private static Dictionary<string, float[]> CreateTemplateWeights()
+        {
+            return new Dictionary<string, float[]>
+            {
+                // Y：TemplateYA, TemplateYB（带商店）
+                { "Y", new[] { 1f, 1f } },
+
+                // A：TemplateAA, AAA, AAB, AB, ABA, ABB, AC, ACA, ACB
+                { "A", new[] { 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f } },
+
+                { "B", new[] { 1f } },
+                { "Z", new[] { 1f } },
+            };
+        }
+
+        /// <summary>进入第 3-1 层（第 11 层，含）之后，带商店的出生房的权重倍率。</summary>
+        private const float ShopRoomLateWeightMul = 3f;
+
+        /// <summary>取某个字母的权重表（没有就返回 null，表示全都等概率）。</summary>
+        private static float[] GetTemplateWeights(string letter)
+        {
+            if (string.IsNullOrEmpty(letter)) return null;
+
+            float[] w;
+            return s_TemplateWeights.TryGetValue(letter, out w) ? w : null;
+        }
+
+        /// <summary>算某个模板在本层实际生效的权重。</summary>
+        private static float WeightOf(string letter, int[][,] pool, int index)
+        {
+            float[] w = GetTemplateWeights(letter);
+
+            float weight = (w != null && index < w.Length) ? Mathf.Max(0f, w[index]) : 1f;
+
+            // ★ 带商店的出生房：进入 3-1 之后 ×3
+            if (pool[index] == TemplateYB && DungeonBuffState.IsAtLeastChapter3)
+                weight *= ShopRoomLateWeightMul;
+
+            return weight;
+        }
+
+        /// <summary>
         /// 取某个字母的**全部**模板（不要改返回值里的数组内容）。
         /// 字母不存在返回 null。
         /// </summary>
@@ -775,7 +827,7 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
         }
 
         /// <summary>
-        /// 从某个字母的模板池里**随机**抽一个模板。
+        /// 从某个字母的模板池里**按权重**抽一个模板。
         ///
         /// ★ 这是给"每块独立随机抽模板"用的主入口。
         ///   字母没有注册 / 池子是空的 -> 返回 null。
@@ -791,7 +843,25 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             // 没有 rng 就退化成取第一个（保证不会因为空引用崩掉）
             if (rng == null) return pool[0];
 
-            return pool[rng.Next(pool.Length)];
+            float total = 0f;
+
+            for (int i = 0; i < pool.Length; i++)
+                total += WeightOf(letter, pool, i);
+
+            // 权重全被填成 0 之类的异常情况：退回等概率
+            if (total <= 0f) return pool[rng.Next(pool.Length)];
+
+            double r   = rng.NextDouble() * total;
+            float  acc = 0f;
+
+            for (int i = 0; i < pool.Length; i++)
+            {
+                acc += WeightOf(letter, pool, i);
+
+                if (r < acc) return pool[i];
+            }
+
+            return pool[pool.Length - 1];
         }
 
         /// <summary>

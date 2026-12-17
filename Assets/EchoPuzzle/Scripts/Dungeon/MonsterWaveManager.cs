@@ -55,6 +55,9 @@ namespace EchoPuzzle.Dungeon
         [Min(1)] public int minPerWave = 2;
         [Min(1)] public int maxPerWave = 5;
 
+        [Tooltip("每下 5 层，每波数量上下限同时 +1；这个值是最多加多少")]
+        [Min(0)] public int maxWaveCountBonus = 4;
+
         [Header("刷怪规则")]
         [Tooltip("刷怪点与玩家的最小水平距离（米）")]
         [Min(0f)] public float minPlayerDistance = 4f;
@@ -416,6 +419,11 @@ namespace EchoPuzzle.Dungeon
             skills.RollOnSpawn(enemy, monster, DungeonBuffState.StageIndex,
                                entry.template, false);
 
+            // ★★ boss 的技能全部由各自的 boss 脚本驱动，模板技能系统必须静默 ★★
+            //   否则「蓄力 -> 随机放一个技能」这条通路一旦漏触发，
+            //   就会冒出曼陀罗模板里的毒针 / 螺旋 / 泡泡，看起来像串了别的 boss。
+            skills.autoTrigger = false;
+
             // ★ boss 出场站桩（三阶段会由各自的 boss 脚本解除）★
             //   两个开关一起置位：DungeonEnemy 那边跳过"找射击位 / 靠近"的移动状态机
             //   （但仍每帧算视线），PuzzleMonster 那边直接不执行 MoveTowardTarget，
@@ -469,6 +477,14 @@ namespace EchoPuzzle.Dungeon
                     break;
                 }
 
+                case DungeonPrefabIndex.BossEntry.BossKind.Zulan:
+                {
+                    DungeonBossZulan zulan = go.GetComponent<DungeonBossZulan>();
+                    if (zulan == null) zulan = go.AddComponent<DungeonBossZulan>();
+                    zulan.Setup(monster, enemy);
+                    break;
+                }
+
                 default:
                 {
                     DungeonBoss boss = go.GetComponent<DungeonBoss>();
@@ -492,7 +508,16 @@ namespace EchoPuzzle.Dungeon
 
             // ★ 每波都是 minPerWave~maxPerWave，**不再随波次 +1**。
             //   需求："去掉随波次+1的机制，每波都是刷2~5只。"
-            int count = Random.Range(minPerWave, maxPerWave + 1);
+            //
+            // ★ 随层数加成：每下 5 层，整段区间上下限同时 +1，最多 +4。
+            //   1~5 层 +0、6~10 层 +1、11~15 层 +2、16~20 层 +3、21 层起 +4。
+            int bonus = Mathf.Clamp((DungeonBuffState.StageIndex - 1) / DungeonBuffState.FloorsPerChapter,
+                                    0, maxWaveCountBonus);
+
+            int lo = Mathf.Max(1, minPerWave + bonus);
+            int hi = Mathf.Max(lo, maxPerWave + bonus);
+
+            int count = Random.Range(lo, hi + 1);
 
             var shuffled = new List<Vector2Int>(cells);
             Shuffle(shuffled);

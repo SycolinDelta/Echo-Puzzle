@@ -83,6 +83,8 @@ namespace EchoPuzzle.Dungeon
 
         [Header("击杀奖励")]
         [Min(0)] public int manaReward = 80;
+
+        [Tooltip("击杀金币（总数，固定不随层数增长）")]
         [Min(0)] public int goldReward = 60;
 
         // ------------------------------------------------------------------ 游走（全程）
@@ -435,10 +437,9 @@ namespace EchoPuzzle.Dungeon
             DungeonCurrency gold = DungeonCurrency.Instance;
             if (gold != null)
             {
-                float goldScale = Mathf.Max(1f, DungeonBuffState.StageScale);
-
+                // ★ 击杀金币固定，不随层数增长（只有血量 / 回蓝跟层缩放）
                 int already = Mathf.Max(0, gold.goldPerKill);
-                gold.Add(Mathf.Max(0, Mathf.RoundToInt(goldReward * goldScale) - already));
+                gold.Add(Mathf.Max(0, goldReward - already));
             }
 
         }

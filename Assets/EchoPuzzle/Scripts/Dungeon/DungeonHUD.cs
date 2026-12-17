@@ -64,6 +64,26 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("护盾上小十字架的颜色（黄色）")]
         public Color shieldCrossColor = new Color(1f, 0.85f, 0.15f, 1f);
 
+        // ------------------------------------------------------------------ 层数（右上角）
+
+        [Header("层数（右上角，白色）")]
+        [Tooltip("是否显示层数")]
+        public bool showStageLabel = true;
+
+        [Tooltip("距离屏幕右边的边距（像素）")]
+        public float stageLabelRightMargin = 48f;
+
+        [Tooltip("距离屏幕顶部的边距（像素）。默认放在金币下面一行的位置")]
+        public float stageLabelTop = 96f;
+
+        [Tooltip("文本区域宽度（右对齐）")]
+        public float stageLabelWidth = 260f;
+
+        [Min(8)] public int stageLabelSize = 38;
+
+        [Tooltip("层数文字颜色（白色）")]
+        public Color stageLabelColor = Color.white;
+
         /// <summary>参考高度：所有尺寸都按它等比缩放。</summary>
         private const float RefHeight = 1080f;
 
@@ -71,6 +91,7 @@ namespace EchoPuzzle.Dungeon
 
         private PlayerHealth m_Health;
         private Texture2D    m_Pixel;
+        private GUIStyle     m_StageStyle;
 
         private void Awake()
         {
@@ -108,6 +129,9 @@ namespace EchoPuzzle.Dungeon
             Matrix4x4 saved = GUI.matrix;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity,
                                        new Vector3(scale, scale, 1f));
+
+            // ★ 右上角的层数（x-y）：不依赖血量，所以最先画
+            DrawStageLabel(Screen.width / scale);
 
             int   max    = Mathf.Max(1, m_Health.maxHealth);
             int   cur    = m_Health.Current;
@@ -158,6 +182,48 @@ namespace EchoPuzzle.Dungeon
 
             GUI.color = prev;
             GUI.matrix = saved;
+        }
+
+        /// <summary>
+        /// 右上角的层数（白色 x-y）。
+        /// ★ 每 5 层进一章：1-1 ~ 1-5、2-1 ~ 2-5 ...（换算写在 DungeonBuffState.StageCode）。
+        /// </summary>
+        private void DrawStageLabel(float w)
+        {
+            if (!showStageLabel) return;
+            if (!GameUI.IsDungeonMode) return;
+
+            EnsureStageStyle();
+
+            var rect = new Rect(w - stageLabelRightMargin - stageLabelWidth,
+                                stageLabelTop, stageLabelWidth, stageLabelSize + 14f);
+
+            Color prev = GUI.color;
+
+            GUI.color = stageLabelColor;
+            GUI.Label(rect, DungeonBuffState.CurrentStageCode(), m_StageStyle);
+
+            GUI.color = prev;
+        }
+
+        private void EnsureStageStyle()
+        {
+            if (m_StageStyle != null) return;
+
+            Font f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (f == null) f = Resources.GetBuiltinResource<Font>("Arial.ttf");
+
+            m_StageStyle = new GUIStyle(GUI.skin.label)
+            {
+                font      = f,
+                fontSize  = Mathf.Max(8, stageLabelSize),
+                alignment = TextAnchor.MiddleRight,
+                fontStyle = FontStyle.Bold,
+            };
+
+            // ★ 先铺白字，再靠 GUI.color 染色：
+            //   默认 label 的字色是黑的，直接用 stageLabelColor 染会变成黑色看不见。
+            m_StageStyle.normal.textColor = Color.white;
         }
 
         /// <summary>

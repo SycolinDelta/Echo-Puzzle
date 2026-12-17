@@ -15,7 +15,9 @@ namespace EchoPuzzle.Dungeon
     /// ── 出现规则（任务书）───────────────────────────────────
     ///   · 0.5 概率刷出橙色插件
     ///   · 0.3 概率刷出模板升级
-    ///   · 两者**互斥**：一次商店只会出现其中一种（剩下 0.2 只有药水）
+    ///   · 两者**各自独立掷**，所以**可以同时出现**（也能只有其中一个、或者都没有）
+    ///   · 进入 3-1（第 11 层，含）之后两个概率各自 ×1.5 -> 75% / 45%
+    ///     （独立掷，所以不需要"压回 1"的归一化）
     ///
     /// ── 交互 ────────────────────────────────────────────────
     ///   走进矩阵里数字 5 的格子自动打开；Esc 或"离开商店"关闭；走出去也会关。
@@ -44,8 +46,14 @@ namespace EchoPuzzle.Dungeon
         [Min(0)] public int upgradePrice = 200;
 
         [Header("出现概率")]
+        [Tooltip("橙色插件的出现概率（单独掷一次）")]
         [Range(0f, 1f)] public float orangeChance = 0.5f;
+
+        [Tooltip("模板升级的出现概率（单独掷一次，所以两者可以同时出现）")]
         [Range(0f, 1f)] public float upgradeChance = 0.3f;
+
+        [Tooltip("进入第 3-1 层之后，上面两个概率的倍率（1.5 -> 75% / 45%）")]
+        [Min(1f)] public float lateShopChanceMul = 1.5f;
 
         [Header("效果")]
         [Min(1)] public int hpRestore = 1;
@@ -53,7 +61,7 @@ namespace EchoPuzzle.Dungeon
 
         [Header("版式（1080 高度基准的像素）")]
         public float panelWidth  = 1020f;
-        public float panelHeight = 820f;
+        public float panelHeight = 900f;
         public float titleSize   = 46f;
         public float itemSize    = 26f;
         public float descSize    = 20f;
@@ -86,7 +94,10 @@ namespace EchoPuzzle.Dungeon
 
         public sealed class ShopStock
         {
-            public OfferKind offer = OfferKind.None;
+            // ★ 两个特供**各自独立**，可以同时为 true（同一家商店既卖橙插件又卖模板升级）
+            public bool hasOrange;
+            public bool hasUpgrade;
+
             public readonly List<DungeonBuffDef> options = new List<DungeonBuffDef>(3);
             public bool orangeBought;
             public bool upgradeBought;
@@ -100,8 +111,11 @@ namespace EchoPuzzle.Dungeon
 
         private ShopStock m_Stock;
 
-        /// <summary>当前这间房卖什么（给绘制用）。</summary>
-        public OfferKind Offer => m_Stock != null ? m_Stock.offer : OfferKind.None;
+        /// <summary>这间房有没有橙色插件特供（给绘制用）。</summary>
+        public bool HasOrangeOffer => m_Stock != null && m_Stock.hasOrange;
+
+        /// <summary>这间房有没有模板升级特供（给绘制用）。</summary>
+        public bool HasUpgradeOffer => m_Stock != null && m_Stock.hasUpgrade;
 
         private DungeonShopZone m_Owner;
         private float           m_PrevTimeScale = 1f;
@@ -226,24 +240,44 @@ namespace EchoPuzzle.Dungeon
             return stock;
         }
 
-        /// <summary>每次进商店掷一次：橙插件 / 模板升级 / 都没有（互斥）。</summary>
+        /// <summary>
+        /// 本层实际生效的两个出货概率。
+        ///
+        /// ★ 两者是**独立**掷的（各掷一次 Random.value），所以可以同时出现，
+        ///   概率就是"各自出现的概率"，不需要凑成 1。
+        /// ★ 进入第 3-1 层（第 11 层，含）之后各自 ×lateShopChanceMul（默认 1.5）：
+        ///   0.5 -> 0.75，0.3 -> 0.45。
+        /// </summary>
+        private void EffectiveChances(out float orange, out float upgrade)
+        {
+            orange  = Mathf.Clamp01(orangeChance);
+            upgrade = Mathf.Clamp01(upgradeChance);
+
+            if (DungeonBuffState.IsAtLeastChapter3)
+            {
+                float mul = Mathf.Max(1f, lateShopChanceMul);
+
+                orange  = Mathf.Clamp01(orange  * mul);
+                upgrade = Mathf.Clamp01(upgrade * mul);
+            }
+        }
+
+        /// <summary>
+        /// 每次进商店掷一次：橙色插件、模板升级**各掷一次**，两者可以同时出货。
+        /// </summary>
         private void RollOffer(ShopStock stock)
         {
             stock.orangeBought  = false;
             stock.upgradeBought = false;
-            stock.offer         = OfferKind.None;
 
-            float r = Random.value;
+            EffectiveChances(out float orange, out float upgrade);
 
-            if (r < orangeChance)
-            {
-                stock.offer = OfferKind.OrangePlugin;
-                RollOrangeOptions(stock);
-            }
-            else if (r < orangeChance + upgradeChance)
-            {
-                stock.offer = OfferKind.TemplateUpgrade;
-            }
+            stock.hasOrange  = Random.value < orange;
+            stock.hasUpgrade = Random.value < upgrade;
+
+            stock.options.Clear();
+
+            if (stock.hasOrange) RollOrangeOptions(stock);
         }
 
         /// <summary>随机陈列 3 个不同的橙插件（已经拿满的会被排除）。</summary>
@@ -254,7 +288,7 @@ namespace EchoPuzzle.Dungeon
             var pool = DungeonBuffPool.ByColor(PluginColor.Orange);
             var st   = DungeonBuffState.Instance;
 
-            if (pool == null || pool.Count == 0) { stock.offer = OfferKind.None; return; }
+            if (pool == null || pool.Count == 0) { stock.hasOrange = false; return; }
 
             // 洗牌，保证三个不重复
             for (int i = 0; i < pool.Count; i++)
@@ -274,7 +308,7 @@ namespace EchoPuzzle.Dungeon
                 stock.options.Add(d);
             }
 
-            if (stock.options.Count == 0) stock.offer = OfferKind.None;
+            if (stock.options.Count == 0) stock.hasOrange = false;
         }
 
         // ------------------------------------------------------------------ 购买
@@ -398,15 +432,23 @@ namespace EchoPuzzle.Dungeon
 
             y += rowH + 22f;
 
-            // ---- 特供 ----
-            switch (Offer)
+            // ---- 特供：两块各自独立，可以同时出现 ----
+            bool anyOffer = false;
+
+            if (HasOrangeOffer)
             {
-                case OfferKind.OrangePlugin:   DrawOrangeOffer(x, y, rowW, rowH); break;
-                case OfferKind.TemplateUpgrade: DrawUpgradeOffer(x, y, rowW, rowH); break;
-                default:
-                    GUI.Label(new Rect(x, y + 10f, rowW, 30f), "今天没有特供商品。", m_DescStyle);
-                    break;
+                y += DrawOrangeOffer(x, y, rowW, rowH) + 12f;
+                anyOffer = true;
             }
+
+            if (HasUpgradeOffer)
+            {
+                y += DrawUpgradeOffer(x, y, rowW, rowH) + 12f;
+                anyOffer = true;
+            }
+
+            if (!anyOffer)
+                GUI.Label(new Rect(x, y + 10f, rowW, 30f), "今天没有特供商品。", m_DescStyle);
 
             // ---- 离开 ----
             var closeBtn = new Rect(panel.x + (panel.width - 260f) * 0.5f,
@@ -419,8 +461,11 @@ namespace EchoPuzzle.Dungeon
             GUI.matrix = saved;
         }
 
-        private void DrawOrangeOffer(float x, float y, float rowW, float rowH)
+        /// <summary>画橙色插件特供，返回它占掉的高度（下面接着画别的）。</summary>
+        private float DrawOrangeOffer(float x, float y, float rowW, float rowH)
         {
+            float top = y;
+
             GUI.Label(new Rect(x, y, rowW, 30f),
                       (m_Stock != null && m_Stock.orangeBought) ? "橙色插件（本次已购买）" : "橙色插件（只能买一个）", m_DescStyle);
 
@@ -453,9 +498,12 @@ namespace EchoPuzzle.Dungeon
             if (!canRefresh) GUI.color = new Color(1f, 1f, 1f, 0.4f);
             GUI.Label(refresh, $"刷新陈列（{orangeRefreshPrice}）", m_DescStyle);
             GUI.color = prev;
+
+            return (y + 4f + 48f) - top;
         }
 
-        private void DrawUpgradeOffer(float x, float y, float rowW, float rowH)
+        /// <summary>画模板升级特供，返回它占掉的高度。</summary>
+        private float DrawUpgradeOffer(float x, float y, float rowW, float rowH)
         {
             var st = DungeonBuffState.Instance;
 
@@ -469,6 +517,8 @@ namespace EchoPuzzle.Dungeon
                      $"{tierNow}级 → 下一级　（全局限 2 次，剩余 {left} 次）",
                      upgradePrice, canBuy, BuyUpgrade,
                      (m_Stock != null && m_Stock.upgradeBought) ? "本店已升级" : "升级次数已用完");
+
+            return rowH;
         }
 
         /// <summary>

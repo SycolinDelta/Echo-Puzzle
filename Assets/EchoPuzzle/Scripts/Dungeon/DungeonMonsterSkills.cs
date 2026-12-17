@@ -430,9 +430,18 @@ namespace EchoPuzzle.Dungeon
         /// <summary>
         /// 开火：从本模板的技能池里随机触发技能（蓄力结束时由 DungeonEnemy 调用）。
         /// ★ 第 11 层起，每次攻击有 doubleSkillChance（默认 25%）的几率同时释放两个不同的技能。
+        ///
+        /// ★★★ 第十四周：给"自己驱动技能的 boss"加了一个总开关 ★★★
+        ///   祖兰 / 祭师 / 曼陀罗的技能都由各自的 boss 脚本驱动，
+        ///   这个模板技能系统对它们必须**完全静默** —— 否则一旦触发，
+        ///   就会冒出曼陀罗模板里的毒针 / 螺旋 / 泡泡，看起来像"把别的 boss 攻击搬过来了"。
         /// </summary>
+        public bool autoTrigger = true;
+
         public void TriggerRandomSkill()
         {
+            if (!autoTrigger) return;
+
             if (!m_Rolled || Actives.Count == 0)
             {
                 if (m_Enemy != null) m_Enemy.FireVolley();

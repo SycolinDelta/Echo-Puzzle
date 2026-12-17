@@ -98,6 +98,7 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBuffHUD.cs" />
     <Compile Include="Assets\TutorialInfo\Scripts\Readme.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\MonsterWaveManager.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\MonsterLaserBeam.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Player\DaggerSystem.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\Hide.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Player\MarkerSystem.cs" />
@@ -113,6 +114,7 @@
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\LevelGoal.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonEnemy.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\SonarSystem.cs" />
+    <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\DungeonBossZulan.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Core\SaveSystem.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Level\SlopeRamp.cs" />
     <Compile Include="Assets\EchoPuzzle\Scripts\Dungeon\BloodSplashSonar.cs" />

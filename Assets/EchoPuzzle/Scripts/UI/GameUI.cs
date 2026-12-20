@@ -712,6 +712,9 @@ namespace EchoPuzzle
         private GUIStyle m_TitleStyle;
         private GUIStyle m_LabelStyle;
         private GUIStyle m_ButtonStyle;
+
+        /// <summary>结算界面数据行的左对齐样式（第十五周）。</summary>
+        private GUIStyle m_StatStyle;
         private GUIStyle m_LeftLabelStyle;
         private GUIStyle m_LeftButtonStyle;
         private GUIStyle m_CompassStyle;
@@ -2605,14 +2608,14 @@ namespace EchoPuzzle
             //    并且多一个「继续前进」进入无尽模式（4-1 起不再弹这个界面）。
             if (IsDungeonMode)
             {
-                DrawLabel($"耗时 {EchoPuzzle.Dungeon.DungeonRunStats.FormatElapsed(EchoPuzzle.Dungeon.DungeonRunStats.Elapsed)}",
+                DrawStat($"耗时 {EchoPuzzle.Dungeon.DungeonRunStats.FormatElapsed(EchoPuzzle.Dungeon.DungeonRunStats.Elapsed)}",
                           cx, w, y);
                 y += labelToButtons;
 
-                DrawLabel($"击杀 {EchoPuzzle.Dungeon.DungeonRunStats.Kills} 只", cx, w, y);
+                DrawStat($"击杀 {EchoPuzzle.Dungeon.DungeonRunStats.Kills} 只", cx, w, y);
                 y += labelToButtons;
 
-                DrawLabel($"金币 {EchoPuzzle.Dungeon.DungeonRunStats.Gold}", cx, w, y);
+                DrawStat($"金币 {EchoPuzzle.Dungeon.DungeonRunStats.Gold}", cx, w, y);
                 y += labelToButtons;
 
                 if (DrawButton("继续前进", cx, w, y)) ContinueDungeonAfterWin();
@@ -2645,14 +2648,14 @@ namespace EchoPuzzle
             // ★ 第十五周：地牢模式的死亡界面显示 耗时 / 击杀 / 金币
             if (IsDungeonMode)
             {
-                DrawLabel($"耗时 {EchoPuzzle.Dungeon.DungeonRunStats.FormatElapsed(EchoPuzzle.Dungeon.DungeonRunStats.Elapsed)}",
+                DrawStat($"耗时 {EchoPuzzle.Dungeon.DungeonRunStats.FormatElapsed(EchoPuzzle.Dungeon.DungeonRunStats.Elapsed)}",
                           cx, w, y);
                 y += labelToButtons;
 
-                DrawLabel($"击杀 {EchoPuzzle.Dungeon.DungeonRunStats.Kills} 只", cx, w, y);
+                DrawStat($"击杀 {EchoPuzzle.Dungeon.DungeonRunStats.Kills} 只", cx, w, y);
                 y += labelToButtons;
 
-                DrawLabel($"金币 {EchoPuzzle.Dungeon.DungeonRunStats.Gold}", cx, w, y);
+                DrawStat($"金币 {EchoPuzzle.Dungeon.DungeonRunStats.Gold}", cx, w, y);
                 y += labelToButtons;
             }
 
@@ -2721,6 +2724,9 @@ namespace EchoPuzzle
         {
             var rect = new Rect(0f, y, w, titleSize * 1.4f);
 
+            // ★ 第十五周：标题/文字一律居中，避免和下面的数据行错位
+            m_TitleStyle.alignment = TextAnchor.MiddleCenter;
+
             // 胜负界面淡入时，文字也跟着逐渐显现
             Color prev = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, TextAlpha);
@@ -2732,12 +2738,40 @@ namespace EchoPuzzle
         {
             var rect = new Rect(0f, y, w, labelSize * 1.6f);
 
+            m_LabelStyle.alignment = TextAnchor.MiddleCenter;
+
             Color prev = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, TextAlpha);
             GUI.Label(rect, text, m_LabelStyle);
             GUI.color = prev;
         }
 
+        /// <summary>
+        /// 【第十五周】结算界面的数据行：**左对齐**，三行左边缘对齐成一列。
+        ///
+        /// ★ 用 DrawLabel 的居中样式时，每行字数不同 -> 左边缘参差不齐，
+        ///   看着就像"没对齐"。所以这里单独用一份左对齐样式，
+        ///   并把矩形整体居中（宽 520，居中于 cx）。
+        /// </summary>
+        private void DrawStat(string text, float cx, float w, float y)
+        {
+            if (m_StatStyle == null)
+            {
+                m_StatStyle = new GUIStyle(m_LabelStyle)
+                {
+                    alignment = TextAnchor.MiddleLeft,
+                };
+            }
+
+            const float boxW = 520f;
+
+            var rect = new Rect(cx - boxW * 0.5f, y, boxW, labelSize * 1.6f);
+
+            Color prev = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, TextAlpha);
+            GUI.Label(rect, text, m_StatStyle);
+            GUI.color = prev;
+        }
         private bool DrawButton(string text, float cx, float w, float y)
         {
             const float bw = 460f;

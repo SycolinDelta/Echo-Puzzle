@@ -130,13 +130,6 @@ namespace EchoPuzzle.Dungeon
                 //   所以这里用 CurrentDisplay / MaxDisplay（已四舍五入）。
                 GUI.Label(new Rect(origin.x + width + 10f, origin.y - 5f, 140f, height + 10f),
                           m_Mana.CurrentDisplay + " / " + m_Mana.MaxDisplay, m_TextStyle);
-
-                // ★ 第十五周：层号 x-y（每 5 层一个大关），放在蓝条正上方
-                int stage = DungeonBuffState.StageIndex;
-
-                GUI.Label(new Rect(origin.x, origin.y - 30f, 260f, 26f),
-                          $"第 {(stage - 1) / 5 + 1}-{(stage - 1) % 5 + 1} 层",
-                          m_TextStyle);
             }
 
             GUI.matrix = saved;

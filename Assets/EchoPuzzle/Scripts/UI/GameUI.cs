@@ -179,6 +179,32 @@ namespace EchoPuzzle
             if (Instance != null) Instance.EnterWon();
         }
 
+        /// <summary>
+        /// 【第十五周】地牢「你赢了」界面里的「继续前进」：
+        /// 关掉结算界面，回到 Playing，并让地图继续推进到下一层（4-1）。
+        /// ★ 从这一刻起进入无尽模式，不会再弹「你赢了」。
+        /// </summary>
+        public static void ContinueDungeonAfterWin()
+        {
+            if (Instance != null) Instance.ContinueAfterWinInternal();
+        }
+
+        private void ContinueAfterWinInternal()
+        {
+            if (s_State != GameState.Won) return;
+
+            m_EndFadeActive = false;
+            m_EndFade       = 0f;
+
+            SetWorldVisible(true);
+
+            s_State = GameState.Playing;
+            LockCursor();
+
+            var gen = FindObjectOfType<EchoPuzzle.Dungeon.DungeonMapGenerator>();
+            if (gen != null) gen.ContinueToNextStage();
+        }
+
         /// <summary>踩到陷阱时由 ZoneTrigger 调用。</summary>
         public static void NotifyPlayerDied()
         {
@@ -2566,6 +2592,31 @@ namespace EchoPuzzle
             DrawTitle("你赢了！", cx, w, y);
             y += titleToButtons * 0.9f;
 
+            // ★★ 第十五周：地牢模式的胜利界面要多两行（击杀 / 金币），
+            //    并且多一个「继续前进」进入无尽模式（4-1 起不再弹这个界面）。
+            if (IsDungeonMode)
+            {
+                DrawLabel($"耗时 {EchoPuzzle.Dungeon.DungeonRunStats.FormatElapsed(EchoPuzzle.Dungeon.DungeonRunStats.Elapsed)}",
+                          cx, w, y);
+                y += labelToButtons;
+
+                DrawLabel($"击杀 {EchoPuzzle.Dungeon.DungeonRunStats.Kills} 只", cx, w, y);
+                y += labelToButtons;
+
+                DrawLabel($"金币 {EchoPuzzle.Dungeon.DungeonRunStats.Gold}", cx, w, y);
+                y += labelToButtons;
+
+                if (DrawButton("继续前进", cx, w, y)) ContinueDungeonAfterWin();
+                y += buttonSpacing;
+
+                if (DrawButton("重新开始", cx, w, y)) RestartGame();
+                y += buttonSpacing;
+
+                if (DrawButton("退出", cx, w, y)) ReturnHome();
+
+                return;
+            }
+
             int min = Mathf.FloorToInt(m_Elapsed / 60f);
             float rem = m_Elapsed - min * 60f;
             DrawLabel($"耗时 {min:D2}min{rem:00.0}s", cx, w, y);
@@ -2581,6 +2632,20 @@ namespace EchoPuzzle
             float y = titleTop;
             DrawTitle("你死了", cx, w, y);
             y += titleToButtons;
+
+            // ★ 第十五周：地牢模式的死亡界面显示 耗时 / 击杀 / 金币
+            if (IsDungeonMode)
+            {
+                DrawLabel($"耗时 {EchoPuzzle.Dungeon.DungeonRunStats.FormatElapsed(EchoPuzzle.Dungeon.DungeonRunStats.Elapsed)}",
+                          cx, w, y);
+                y += labelToButtons;
+
+                DrawLabel($"击杀 {EchoPuzzle.Dungeon.DungeonRunStats.Kills} 只", cx, w, y);
+                y += labelToButtons;
+
+                DrawLabel($"金币 {EchoPuzzle.Dungeon.DungeonRunStats.Gold}", cx, w, y);
+                y += labelToButtons;
+            }
 
             // ★ 地牢模式**不显示**「返回存档位置」——
             //   地牢是肉鸽玩法，没有存档点可回，死了就只能重开。

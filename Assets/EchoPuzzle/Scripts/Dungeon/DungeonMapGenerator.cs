@@ -2243,6 +2243,31 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
         {
             if (m_Transitioning) return;
 
+            // ★★ 第十五周：3-5（第 15 层）踩到终点 -> 弹「你赢了」★★
+            //
+            //   之后玩家点「继续前进」会进入 4-1，从那时起不再弹这个界面
+            //   （DungeonRunStats.WinShown 记住"已经赢过一次"）。
+            if (CurrentStage == FinalWinStage && !DungeonRunStats.WinShown)
+            {
+                DungeonRunStats.MarkWinShown();
+                GameUI.NotifyGoalReached();
+
+                return;
+            }
+
+            StartCoroutine(NextStageRoutine());
+        }
+
+        /// <summary>弹过「你赢了」的层号：3-5 = 第 15 层。</summary>
+        public const int FinalWinStage = 15;
+
+        /// <summary>
+        /// 【给 GameUI 的「继续前进」用】关掉胜利界面后继续推进到下一层（4-1）。
+        /// </summary>
+        public void ContinueToNextStage()
+        {
+            if (m_Transitioning) return;
+
             StartCoroutine(NextStageRoutine());
         }
 
@@ -2393,7 +2418,13 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             DebugForceShopRoom = debugForceShopRoom;
 
             if (advanceStage) CurrentStage++;
-            else              CurrentStage = 1;      // 重新开始 = 回到第 1 层
+            else
+            {
+                CurrentStage = 1;      // 重新开始 = 回到第 1 层
+
+                // ★ 第十五周：新开一局，结算统计（耗时 / 击杀）清零
+                DungeonRunStats.ResetRun();
+            }
 
             // ★★ 每次重建都重新随机布局 ★★
             //

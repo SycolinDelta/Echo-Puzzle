@@ -1508,6 +1508,9 @@ namespace EchoPuzzle
             if (Dungeon.DungeonCurrency.Instance != null)
                 Dungeon.DungeonCurrency.Instance.OnMonsterKilled();
 
+            // ★ 第十五周：结算界面的「击杀数」也在这个唯一出口里累加
+            Dungeon.DungeonRunStats.AddKill();
+
             // ★★ 击杀回蓝：同样放在这个唯一出口 ★★
             //
             //   需求："怪物的所有死亡都是玩家造成的，玩家应当在任何怪物死亡时都获得回蓝。"

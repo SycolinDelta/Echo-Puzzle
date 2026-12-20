@@ -21,6 +21,7 @@ namespace EchoPuzzle.Dungeon
         Blue   = 2,
         Purple = 3,
         Orange = 4,
+        Red    = 5,   // 第十五周：最高档，只能通过商店升级到
     }
 
     /// <summary>
@@ -44,22 +45,54 @@ namespace EchoPuzzle.Dungeon
     {
         public const int BaseWhiteGreenSlots = 3;
         public const int FloorsPerExtraSlot  = 2;
-        public const int MaxWhiteGreenSlots  = 7;
-        public const int MaxBlueSlots        = 1;
+
+        /// <summary>
+        /// 白绿槽位上限（第十五周从 7 提到 30）。
+        /// ★ 4-1 之前仍然最多 7；4-1 起每一层+1、之后每两层 +1，一直涨到 30。
+        /// </summary>
+        public const int MaxWhiteGreenSlots  = 30;
+
+        /// <summary>4-1 是第 16 层（每层 5 个小层）。</summary>
+        public const int StageOfWorld4Start  = 16;
+
+        /// <summary>进入 4-1 时的白绿格数（4-1 之前的上限是 7，这里 +1）。</summary>
+        public const int WhiteGreenAtWorld4  = 8;
+
+        public const int MaxBlueSlots        = 3;
         public const int BasePurpleSlots     = 1;
-        public const int MaxPurpleSlots      = 2;
-        public const int MaxOrangeSlots      = 3;
+        public const int MaxPurpleSlots      = 5;
+        public const int MaxOrangeSlots      = 10;
+
+        /// <summary>红色模板的固定槽位（任务书：3 蓝 / 5 紫 / 10 橙）。</summary>
+        public const int RedTierBlueSlots   = 3;
+        public const int RedTierPurpleSlots = 5;
+        public const int RedTierOrangeSlots = 10;
 
         /// <summary>颜色种类数。</summary>
         public const int ColorCount = 6;
 
         /// <summary>
-        /// 白/绿的基础格数：3 起，每推进 2 层 +1，最多 7。
-        /// （还没扣"互相挤占"和"紫橙挤占"）
+        /// 白/绿的基础格数。
+        ///
+        /// ★ 第十五周改成两段：
+        ///   · 4-1 之前：3 起，每 2 层 +1，**上限 7**（老规则不变）
+        ///   · 4-1 起  ：8 起（相当于在 7 的基础上 +1），之后每 2 层 +1，**上限 30**
         /// </summary>
         public static int WhiteGreenBase(int stage)
-            => Mathf.Clamp(BaseWhiteGreenSlots + Mathf.Max(0, stage - 1) / FloorsPerExtraSlot,
-                           BaseWhiteGreenSlots, MaxWhiteGreenSlots);
+        {
+            int s = Mathf.Max(1, stage);
+
+            if (s < StageOfWorld4Start)
+            {
+                // 老规则：3 + (s-1)/2，最多 7
+                return Mathf.Clamp(BaseWhiteGreenSlots + (s - 1) / FloorsPerExtraSlot,
+                                   BaseWhiteGreenSlots, 7);
+            }
+
+            // 4-1 起：8 + (s-16)/2，最多 30
+            return Mathf.Clamp(WhiteGreenAtWorld4 + (s - StageOfWorld4Start) / FloorsPerExtraSlot,
+                               WhiteGreenAtWorld4, MaxWhiteGreenSlots);
+        }
 
         /// <summary>
         /// 算某一套已装插件下的六色槽位数量。
@@ -98,6 +131,17 @@ namespace EchoPuzzle.Dungeon
             if (tier >= TemplateTier.Blue)   capOrange += 1;
             if (tier >= TemplateTier.Purple) capOrange += 1;
             if (tier >= TemplateTier.Orange) capOrange += 1;
+
+            // ★★ 红色模板：槽位改成**固定值**（3 蓝 / 5 紫 / 10 橙）★★
+            //
+            //   任务书给的是固定数，而上面那套公式是"随模板档位递增"的，
+            //   算不出 3/5/10，所以到红档直接覆盖。
+            if (tier >= TemplateTier.Red)
+            {
+                capBlue   = RedTierBlueSlots;
+                capPurple = RedTierPurpleSlots;
+                capOrange = RedTierOrangeSlots;
+            }
 
             // 红槽由其它颜色喂养
             int capRed = w * 1 + g * 2 + b * 3 + p * 1 + o * 3;
@@ -151,6 +195,7 @@ namespace EchoPuzzle.Dungeon
                 case TemplateTier.Blue:   return "蓝";
                 case TemplateTier.Purple: return "紫";
                 case TemplateTier.Orange: return "橙";
+                case TemplateTier.Red:    return "红";
                 default:                  return "?";
             }
         }

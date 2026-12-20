@@ -67,8 +67,13 @@ namespace EchoPuzzle.Dungeon
         /// <summary>武器模板等级（两个模板共享）。</summary>
         public TemplateTier Tier { get; private set; } = TemplateTier.White;
 
-        /// <summary>商店里还能升几次（初始 2 次，任务书：剩下两次升级只能在商店刷出）。</summary>
-        public int ShopUpgradesLeft { get; private set; } = 2;
+        /// <summary>
+        /// 商店里还能升几次。
+        /// ★ 第十五周：2 -> 3 —— 前两次是紫/橙，第三次是把橙色升到**红色**。
+        /// </summary>
+        public const int ShopUpgradeLimit = 3;
+
+        public int ShopUpgradesLeft { get; private set; } = ShopUpgradeLimit;
 
         /// <summary>
         /// 模板刚升到紫色，等着弹「蓝插件三选一」。
@@ -191,17 +196,20 @@ namespace EchoPuzzle.Dungeon
 
             ActiveTemplate   = 0;
             Tier             = TemplateTier.White;
-            ShopUpgradesLeft = 2;
+
+            // 第十五周：商店升级次数 2 -> 3（多出来的一次就是"升红"）
+            ShopUpgradesLeft = ShopUpgradeLimit;
 
             Recompute();
         }
 
         // ------------------------------------------------------------------ 模板等级
 
-        /// <summary>模板升一级（白→绿→蓝→紫→橙），两个模板一起升。</summary>
+        /// <summary>模板升一级（白→绿→蓝→紫→橙→红），两个模板一起升。</summary>
         public bool UpgradeTier()
         {
-            if (Tier >= TemplateTier.Orange) return false;
+            // 第十五周：最高档从"橙"改成"红"
+            if (Tier >= TemplateTier.Red) return false;
 
             Tier = (TemplateTier)((int)Tier + 1);
 

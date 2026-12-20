@@ -335,7 +335,7 @@ namespace EchoPuzzle.Dungeon
             if (st == null || st.ShopUpgradesLeft <= 0) return;
 
             var gold = DungeonCurrency.Instance;
-            if (gold == null || !gold.TrySpend(upgradePrice)) return;
+            if (gold == null || !gold.TrySpend(UpgradePriceNow)) return;
 
             if (st.UpgradeTierFromShop()) m_Stock.upgradeBought = true;
         }
@@ -464,11 +464,30 @@ namespace EchoPuzzle.Dungeon
 
             bool canBuy = m_Stock != null && !m_Stock.upgradeBought && left > 0;
 
+            // 升红要双倍价，描述里也说清楚
+            bool toRed = st != null && st.Tier >= TemplateTier.Orange;
+
             DrawItem(new Rect(x, y, rowW, rowH),
                      "模板升级",
-                     $"{tierNow}级 → 下一级　（全局限 2 次，剩余 {left} 次）",
-                     upgradePrice, canBuy, BuyUpgrade,
+                     $"{tierNow}级 → 下一级　（全局限 {DungeonBuffState.ShopUpgradeLimit} 次，剩余 {left} 次" +
+                     (toRed ? "，升红双倍价" : "") + "）",
+                     UpgradePriceNow, canBuy, BuyUpgrade,
                      (m_Stock != null && m_Stock.upgradeBought) ? "本店已升级" : "升级次数已用完");
+        }
+
+        /// <summary>
+        /// 当前这次模板升级的实际价格。
+        /// ★ 第十五周：把橙色升到红色要**前两次升级的两倍**价。
+        /// </summary>
+        public int UpgradePriceNow
+        {
+            get
+            {
+                var st = DungeonBuffState.Instance;
+                bool toRed = st != null && st.Tier >= TemplateTier.Orange;
+
+                return Mathf.Max(0, upgradePrice) * (toRed ? 2 : 1);
+            }
         }
 
         /// <summary>

@@ -214,7 +214,8 @@ namespace EchoPuzzle.Dungeon
             GUI.Label(new Rect(panel.x, panel.y + 16f, panel.width, 60f), "插件装配", m_TitleStyle);
 
             GUI.Label(new Rect(panel.x + 24f, panel.y + 74f, panel.width - 48f, 30f),
-                      $"模板等级：{SlotRules.NameOf(st.Tier)}级　·　商店剩余升级：{st.ShopUpgradesLeft}/2　" +
+                      $"模板等级：{SlotRules.NameOf(st.Tier)}级　·　商店剩余升级：" +
+                      $"{st.ShopUpgradesLeft}/{DungeonBuffState.ShopUpgradeLimit}　" +
                       $"·　R 关闭　·　E 切换模板（战斗中也可以）", m_SmallStyle);
 
             // 左：背包

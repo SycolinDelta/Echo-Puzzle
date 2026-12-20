@@ -100,6 +100,8 @@ namespace EchoPuzzle.Dungeon
 
         private void OnGUI()
         {
+            // ★ 第十五周：'你赢了'界面只保留右上角（金币 + 层号）
+            if (GameUI.Current == GameState.Won) return;
             if (DungeonModalUi.AnyOpen) return;      // 装配 / 商店 / 三选一打开时让路
 
             if (!GameUI.IsDungeonMode) return;

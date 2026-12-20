@@ -201,6 +201,9 @@ namespace EchoPuzzle
             s_State = GameState.Playing;
             LockCursor();
 
+            // ★ 继续前进 = 计时接着走（解冻），否则进入无尽模式后耗时会一直停在 3-5 那一刻
+            EchoPuzzle.Dungeon.DungeonRunStats.ResumeElapsed();
+
             var gen = FindObjectOfType<EchoPuzzle.Dungeon.DungeonMapGenerator>();
             if (gen != null) gen.ContinueToNextStage();
         }
@@ -1040,6 +1043,9 @@ namespace EchoPuzzle
             s_State = GameState.Won;
             Time.timeScale = 1f;
 
+            // ★ 第十五周：把耗时定格在"赢的那一刻"，否则结算界面上它还在跳
+            if (IsDungeonMode) EchoPuzzle.Dungeon.DungeonRunStats.FreezeElapsed();
+
             // ★ 不解锁光标：淡出那几秒里还要用鼠标转视角。
             //   解锁挪到淡出结束（EndEndFade）再做。
 
@@ -1062,6 +1068,9 @@ namespace EchoPuzzle
             //   以前这里是 0，会画面直接冻住。淡出用的是 unscaledDeltaTime，
             //   所以这里改不改都不影响淡出本身的进度。
             Time.timeScale = 1f;
+
+            // ★ 第十五周：把耗时定格在"死的那一刻"
+            if (IsDungeonMode) EchoPuzzle.Dungeon.DungeonRunStats.FreezeElapsed();
 
             // ★ 不立刻解锁光标：那几秒里还要用鼠标转视角。
             //   解锁挪到淡出结束（EndEndFade）和进入其它状态时再做。

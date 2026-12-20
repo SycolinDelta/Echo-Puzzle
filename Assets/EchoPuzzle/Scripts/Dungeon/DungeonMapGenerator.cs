@@ -1615,6 +1615,10 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
                 Dictionary<Vector2Int, string> lay = fixedLayout ?? RandomLayout(rng);
                 if (lay == null) { s_FailLayout++; continue; }
 
+                // x-5: force the exit-side block to TemplateBA boss room (before templates are picked).
+                // Bail out to a normal layout if the first 40 attempts all fail to solve gates.
+                if (attempt < 40) ForceBossBlockInLayout(lay, DungeonBuffState.StageIndex);
+
                 // 每块**独立随机**抽一个模板，并复制一份
                 // （门的 1/2 要写进副本，不能改原模板）
                 //
@@ -2563,16 +2567,16 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
         /// ★ 用 BFS 在块网格上算"离出生房最近"的那个 Z 的邻居 —— 布局是一棵树，
         ///   树里到 Z 的唯一路径上那块就是 Z 的父节点，BFS 距离最小的邻居基本等于它。
         /// </summary>
-        private void ForceBossBlockForStage()
+        private static void ForceBossBlockInLayout(Dictionary<Vector2Int, string> layout, int stage)
         {
-            if (s_Layout == null || s_Layout.Count == 0) return;
-            if (CurrentStage <= 0) return;
-            if (CurrentStage % 5 != 0) return;      // 只处理 x-5
+            if (layout == null || layout.Count == 0) return;
+            if (stage <= 0) return;
+            if (stage % 5 != 0) return;      // 只处理 x-5
 
             Vector2Int spawn = new Vector2Int(int.MinValue, int.MinValue);
             Vector2Int exit  = new Vector2Int(int.MinValue, int.MinValue);
 
-            foreach (var kv in s_Layout)
+            foreach (var kv in layout)
             {
                 if (kv.Value == "Y") spawn = kv.Key;
                 else if (kv.Value == "Z") exit = kv.Key;
@@ -2598,7 +2602,7 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
                 {
                     Vector2Int n = cur + dirs[i];
 
-                    if (!s_Layout.ContainsKey(n) || dist.ContainsKey(n)) continue;
+                    if (!layout.ContainsKey(n) || dist.ContainsKey(n)) continue;
 
                     dist[n] = dist[cur] + 1;
                     queue.Enqueue(n);
@@ -2612,7 +2616,7 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             {
                 Vector2Int n = exit + dirs[i];
 
-                if (!s_Layout.TryGetValue(n, out string letter)) continue;
+                if (!layout.TryGetValue(n, out string letter)) continue;
                 if (letter == "Y" || letter == "Z" || letter == "B") continue;
                 if (!dist.TryGetValue(n, out int d)) continue;
 
@@ -2621,9 +2625,9 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
 
             if (best.x == int.MinValue) return;
 
-            s_Layout[best] = "B";
+            layout[best] = "B";
 
-            Debug.Log($"[地牢] 第 {CurrentStage} 层（x-5）：把块 {best} 改成 boss 房，" +
+            Debug.Log($"[地牢] 第 {stage} 层（x-5）：把块 {best} 改成 boss 房，" +
                       "它在通往终点房的必经路径上");
         }
 
@@ -2664,8 +2668,6 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             //   改写成 "B"。后面那圈 bossCells 收集就会把它当成 boss 区，
             //   MonsterZone 触发时刷 boss 而不是普通怪物潮。
             //   ★ 因为它在出生房到终点房的必经路径上，玩家必须穿过它才能进终点房。
-            ForceBossBlockForStage();
-
             // ★ 数字 3 的格子（怪物区地板），建完后交给 MonsterZone
             var monsterCells = new List<Vector2Int>();
 

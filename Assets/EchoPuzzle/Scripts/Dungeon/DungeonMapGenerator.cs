@@ -2220,6 +2220,26 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             if (Input.GetKeyDown(KeyCode.F9))
                 DebugJumpToStage(FinalWinStage);
 
+            // ★ 调试：F10 = 一键清空本层所有怪物（含 boss），方便测通关 / 结算
+            if (Input.GetKeyDown(KeyCode.F10))
+            {
+                var monsters = FindObjectsOfType<PuzzleMonster>();
+
+                int n = 0;
+
+                for (int i = 0; i < monsters.Length; i++)
+                {
+                    PuzzleMonster m = monsters[i];
+
+                    if (m == null || m.DungeonIsDead) continue;
+
+                    m.DungeonTakeDamage(m.DungeonHealth + 1f);
+                    n++;
+                }
+
+                Debug.Log($"[地牢] 调试清怪：击杀 {n} 只");
+            }
+
             if (Input.GetKeyDown(KeyCode.F7))
             {
                 DebugForceShopRoom  = !DebugForceShopRoom;

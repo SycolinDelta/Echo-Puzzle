@@ -2747,31 +2747,23 @@ namespace EchoPuzzle
         }
 
         /// <summary>
-        /// 【第十五周】结算界面的数据行：**左对齐**，三行左边缘对齐成一列。
+        /// 【第十五周】结算界面的数据行。
         ///
-        /// ★ 用 DrawLabel 的居中样式时，每行字数不同 -> 左边缘参差不齐，
-        ///   看着就像"没对齐"。所以这里单独用一份左对齐样式，
-        ///   并把矩形整体居中（宽 520，居中于 cx）。
+        /// ★ 已改回**和标题一致的居中显示**（用户反馈左对齐一列不如原来好看）：
+        ///   整屏宽度 + MiddleCenter，和 DrawLabel 完全一致。
         /// </summary>
         private void DrawStat(string text, float cx, float w, float y)
         {
-            if (m_StatStyle == null)
-            {
-                m_StatStyle = new GUIStyle(m_LabelStyle)
-                {
-                    alignment = TextAnchor.MiddleLeft,
-                };
-            }
-
-            const float boxW = 520f;
-
-            var rect = new Rect(cx - boxW * 0.5f, y, boxW, labelSize * 1.6f);
+            var rect = new Rect(0f, y, w, labelSize * 1.6f);
 
             Color prev = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, TextAlpha);
-            GUI.Label(rect, text, m_StatStyle);
+            GUI.Label(rect, text, m_LabelStyle);
             GUI.color = prev;
+
+            _ = cx;
         }
+
         private bool DrawButton(string text, float cx, float w, float y)
         {
             const float bw = 460f;

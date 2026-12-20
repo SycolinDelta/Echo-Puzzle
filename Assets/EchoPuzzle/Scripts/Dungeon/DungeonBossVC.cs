@@ -121,6 +121,9 @@ namespace EchoPuzzle.Dungeon
         [Tooltip("两只手离 boss 中心的横向距离（米）")]
         [Min(0.2f)] public float handOffset = 1.4f;
 
+        [Tooltip("两只手开火前的朝向夹角（度）——原版是 50°")]
+        [Range(5f, 120f)] public float laserHandSeparationDeg = 50f;
+
         // ================================================================== 机关炮
 
         [Header("机关炮")]
@@ -378,8 +381,12 @@ namespace EchoPuzzle.Dungeon
         // ================================================================== 激光炮
 
         /// <summary>
-        /// 停住不动，两只手摆成 50° 夹角；先一只手扫 45°，另一只手同向跟随；
-        /// 扫完后换另一只手反向再扫 45°。
+        /// 停住不动，两只手先摆成 **50° 夹角**；然后一只手打持续激光扫 45°，
+        /// 另一只手**同向跟随旋转**（不发光）；扫完激光停止，
+        /// 换另一只手从它跟到的角度**反向**再扫 45°。
+        ///
+        /// ★ 扫射方向按原版规则：机甲面朝右侧时第一只手**顺时针**，
+        ///   面朝左侧时**逆时针**。这里用"玩家在机甲的哪一侧"判断朝向。
         /// </summary>
         private IEnumerator LaserCannonRoutine()
         {
@@ -395,6 +402,7 @@ namespace EchoPuzzle.Dungeon
 
             float sweep = Mathf.Max(5f, laserSweepDeg);
             float seconds = Mathf.Max(0.2f, laserSweepSeconds);
+            float sep   = Mathf.Clamp(laserHandSeparationDeg, 5f, 120f);
 
             float width = Mathf.Max(0.05f, laserWidth);
             if (m_Phase2) width *= Mathf.Max(1f, laserWidthPhase2);
@@ -404,29 +412,46 @@ namespace EchoPuzzle.Dungeon
                                ? seconds / Mathf.Max(1f, laserSpeedPhase2)
                                : seconds;
 
-            float rateA = sweep / sweepSeconds;
+            // ★ 朝向判定：玩家在机甲右侧 -> 顺时针（= 角度递减）
+            bool facingRight = Vector3.Dot(transform.right, aim) >= 0f;
 
-            // 第一只手：从 -sweep/2 扫到 +sweep/2
+            float dir = facingRight ? -1f : +1f;      // 第一只手的扫射方向
+
+            float half = sep * 0.5f;
+
+            // 两手初始朝向差 50°
+            float aStart = baseAngle - half * dir;
+            float bStart = baseAngle + half * dir;
+
+            float rate = sweep / sweepSeconds;
+
+            // ---- 第一只手：从 aStart 扫 sweep° ----
             MonsterLaserBeam.Spawn(
-                handA, baseAngle - sweep * 0.5f,
+                handA, aStart,
                 laserLength, width, laserDamage,
                 laserCharge, sweepSeconds,
-                null, rateA,
+                null, dir * rate,
+                new Color(1f, 0.55f, 0.3f, 1f),
+                maxDamageTicks: 1);
+
+            // 另一只手同向跟随旋转（不发光，只体现为它扫完后的落位）
+            float aEnd = aStart + dir * sweep;
+            float bEnd = bStart + dir * sweep;        // 跟随后仍保持 50° 夹角
+
+            yield return new WaitForSeconds(laserCharge + sweepSeconds);
+
+            // ---- 第二只手：从跟到的角度 bEnd 反向扫 sweep° ----
+            MonsterLaserBeam.Spawn(
+                handB, bEnd,
+                laserLength, width, laserDamage,
+                laserCharge, sweepSeconds,
+                null, -dir * rate,
                 new Color(1f, 0.55f, 0.3f, 1f),
                 maxDamageTicks: 1);
 
             yield return new WaitForSeconds(laserCharge + sweepSeconds);
 
-            // 第二只手：反向从 +sweep/2 扫到 -sweep/2
-            MonsterLaserBeam.Spawn(
-                handB, baseAngle + sweep * 0.5f,
-                laserLength, width, laserDamage,
-                laserCharge, sweepSeconds,
-                null, -rateA,
-                new Color(1f, 0.55f, 0.3f, 1f),
-                maxDamageTicks: 1);
-
-            yield return new WaitForSeconds(laserCharge + sweepSeconds);
+            _ = aEnd;
 
             SetHoldForCast(false);
         }

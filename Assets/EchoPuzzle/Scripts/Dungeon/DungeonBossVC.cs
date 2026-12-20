@@ -163,16 +163,24 @@ namespace EchoPuzzle.Dungeon
         [Header("轰炸")]
         [Min(1)] public int bombCountMin = 4;
         [Min(1)] public int bombCountMax = 10;
-        [Min(0.05f)] public float bombInterval = 0.5f;
-        [Tooltip("二阶段的间隔（原版 0.34 秒）")]
-        [Min(0.05f)] public float bombIntervalPhase2 = 0.34f;
-        [Tooltip("警示标志到爆炸的延迟（原版约 0.6 秒）")]
-        [Min(0.1f)] public float bombDelay = 0.6f;
+
+        // ★★ 第十五周修正：间隔必须 **大于** 爆炸延迟（0.8 秒），否则会连续覆盖就没法躲 ★★
+        //   原版 0.5 秒 / 0.6 秒是因为原版爆炸范围小、角色移动快；
+        //   我们这边半径 1.3、角色 4 m/s，0.6 秒只够跑 2.4 米，
+        //   所以把间隔拉到 0.85，留出真正的安全窗口。
+        [Tooltip("每隔多久放一个警示圈（秒）。★ 必须大于 bombDelay，否则会连续覆盖")]
+        [Min(0.05f)] public float bombInterval = 0.85f;
+
+        [Tooltip("二阶段的间隔（原版 0.34 秒；这里同样要留窗口，所以用 0.6）")]
+        [Min(0.05f)] public float bombIntervalPhase2 = 0.6f;
+
+        [Tooltip("警示标志到爆炸的延迟（秒）——玩家的反应时间")]
+        [Min(0.1f)] public float bombDelay = 0.8f;
         [Min(1)] public int bombDamage = 5;
         [Tooltip("爆炸半径（米）")]
-        [Min(0.3f)] public float bombRadius = 1.6f;
-        [Tooltip("落点相对玩家的散布半径（米）")]
-        [Min(0f)] public float bombSpread = 1.4f;
+        [Min(0.3f)] public float bombRadius = 1.3f;
+        [Tooltip("落点相对玩家的散布半径（米）——太大就等于整片覆盖，躲不掉")]
+        [Min(0f)] public float bombSpread = 0.7f;
 
         // ================================================================== 其它
 

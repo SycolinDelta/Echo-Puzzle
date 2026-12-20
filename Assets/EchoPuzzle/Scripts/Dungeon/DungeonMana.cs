@@ -90,7 +90,7 @@ namespace EchoPuzzle.Dungeon
                  "存在的意义是**兜底**：怪多的时候如果打空蓝又被围住，\n" +
                  "没有这一个回复就会卡死（打不出子弹、怪也打不死你）。\n" +
                  "它明显慢于射速，所以不影响「打得准才有盈余」这个经济。")]
-        [Min(0f)] public float regenPerSecond = 0f;
+        [Min(0f)] public float regenPerSecond = 2f;
 
         private void Update()
         {

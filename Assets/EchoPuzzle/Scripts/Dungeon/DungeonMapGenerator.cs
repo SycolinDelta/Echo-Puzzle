@@ -2207,6 +2207,19 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             // ★ 为什么用快捷键而不是只能勾 Inspector：
             //   这个组件是运行时由 EchoRuntimeBootstrap 创建的，
             //   编辑模式下 Hierarchy 里根本没有它，只能进 Play 之后再找。
+            // ★ 第十五周调试键：跳层（测 x-5 boss 房 / 3-5 通关界面用）
+            //   F8 = 跳到下一个 x-5 层
+            //   F9 = 直接跳到 3-5（第 15 层）
+            if (Input.GetKeyDown(KeyCode.F8))
+            {
+                int nextX5 = ((CurrentStage / 5) + 1) * 5;
+
+                DebugJumpToStage(nextX5);
+            }
+
+            if (Input.GetKeyDown(KeyCode.F9))
+                DebugJumpToStage(FinalWinStage);
+
             if (Input.GetKeyDown(KeyCode.F7))
             {
                 DebugForceShopRoom  = !DebugForceShopRoom;
@@ -2592,6 +2605,20 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
 
             Debug.Log($"[地牢] 第 {CurrentStage} 层（x-5）：把块 {best} 改成 boss 房，" +
                       "它在通往终点房的必经路径上");
+        }
+
+        /// <summary>
+        /// 【调试】直接跳到第 <paramref name="stage"/> 层并重建地图。
+        /// ★ RebuildStage(true) 内部会自己 ++，所以这里先减一层。
+        /// </summary>
+        public void DebugJumpToStage(int stage)
+        {
+            int target = Mathf.Max(1, stage);
+
+            CurrentStage = target - 1;   // RebuildStage(true) 会 ++ 回来
+            RebuildStage(true);
+
+            Debug.Log($"[地牢] 调试跳层 -> 第 {CurrentStage} 层（{(CurrentStage - 1) / 5 + 1}-{(CurrentStage - 1) % 5 + 1}）");
         }
 
         private void BuildStage()

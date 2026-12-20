@@ -58,10 +58,10 @@ namespace EchoPuzzle.Dungeon
         /// <summary>进入 4-1 时的白绿格数（4-1 之前的上限是 7，这里 +1）。</summary>
         public const int WhiteGreenAtWorld4  = 8;
 
-        public const int MaxBlueSlots        = 3;
+        public const int MaxBlueSlots        = 1;
         public const int BasePurpleSlots     = 1;
-        public const int MaxPurpleSlots      = 5;
-        public const int MaxOrangeSlots      = 10;
+        public const int MaxPurpleSlots      = 2;
+        public const int MaxOrangeSlots      = 3;
 
         /// <summary>红色模板的固定槽位（任务书：3 蓝 / 5 紫 / 10 橙）。</summary>
         public const int RedTierBlueSlots   = 3;
@@ -132,15 +132,25 @@ namespace EchoPuzzle.Dungeon
             if (tier >= TemplateTier.Purple) capOrange += 1;
             if (tier >= TemplateTier.Orange) capOrange += 1;
 
+            // 红档之前的上限（老规则）
+            int maxBlue   = MaxBlueSlots;
+            int maxPurple = MaxPurpleSlots;
+            int maxOrange = MaxOrangeSlots;
+
             // ★★ 红色模板：槽位改成**固定值**（3 蓝 / 5 紫 / 10 橙）★★
             //
             //   任务书给的是固定数，而上面那套公式是"随模板档位递增"的，
-            //   算不出 3/5/10，所以到红档直接覆盖。
+            //   算不出 3/5/10，所以到红档直接覆盖 ——
+            //   ★ 连"夹取上限"也要一起换，否则会被老的 1/2/3 夹回去。
             if (tier >= TemplateTier.Red)
             {
                 capBlue   = RedTierBlueSlots;
                 capPurple = RedTierPurpleSlots;
                 capOrange = RedTierOrangeSlots;
+
+                maxBlue   = RedTierBlueSlots;
+                maxPurple = RedTierPurpleSlots;
+                maxOrange = RedTierOrangeSlots;
             }
 
             // 红槽由其它颜色喂养
@@ -148,9 +158,9 @@ namespace EchoPuzzle.Dungeon
 
             caps[(int)PluginColor.White]  = Mathf.Clamp(capWhite,  0, MaxWhiteGreenSlots);
             caps[(int)PluginColor.Green]  = Mathf.Clamp(capGreen,  0, MaxWhiteGreenSlots);
-            caps[(int)PluginColor.Blue]   = Mathf.Clamp(capBlue,   0, MaxBlueSlots);
-            caps[(int)PluginColor.Purple] = Mathf.Clamp(capPurple, 0, MaxPurpleSlots);
-            caps[(int)PluginColor.Orange] = Mathf.Clamp(capOrange, 0, MaxOrangeSlots);
+            caps[(int)PluginColor.Blue]   = Mathf.Clamp(capBlue,   0, maxBlue);
+            caps[(int)PluginColor.Purple] = Mathf.Clamp(capPurple, 0, maxPurple);
+            caps[(int)PluginColor.Orange] = Mathf.Clamp(capOrange, 0, maxOrange);
             caps[(int)PluginColor.Red]    = Mathf.Max(0, capRed);
 
             // r 只用于完整性检查（红插件不会挤占别的颜色）

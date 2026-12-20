@@ -353,6 +353,13 @@ namespace EchoPuzzle.Dungeon
         {
             template = Mathf.Clamp(template, 0, TemplateCount - 1);
 
+            // ★★ 红色插件不能手动拆下 ★★
+            //
+            //   红槽是"由其它颜色喂出来的"（白×1+绿×2+蓝×3+紫×1+橙×3），
+            //   而且退出装配界面要求红槽填满。
+            //   如果允许拆红插件，玩家拆完就再也填不满、界面也退不出去。
+            if (color == PluginColor.Red) return;
+
             var list = m_Slots[template, (int)color];
             if (index < 0 || index >= list.Count) return;
 

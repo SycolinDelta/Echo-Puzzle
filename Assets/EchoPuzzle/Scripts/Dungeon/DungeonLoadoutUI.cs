@@ -621,6 +621,13 @@ namespace EchoPuzzle.Dungeon
                 //   ★ 这里拆完**不进/不退**编辑状态，编辑状态原样保留。
                 if (equipped != null)
                 {
+                    // ★ 第十五周：红色插件不能拆（红槽是喂出来的，拆了就填不满 / 退不出界面）
+                    if (color == PluginColor.Red)
+                    {
+                        ShowHint("红色插件不能拆下");
+                        return;
+                    }
+
                     st.Unequip(template, color, index);
                     ShowHint($"拆下 {equipped.Name}");
                     return;
@@ -647,6 +654,13 @@ namespace EchoPuzzle.Dungeon
                 if (m_Selected == null || m_Selected.def == null)
                 {
                     // 不在编辑状态 -> 拆下
+                    // ★ 第十五周：红色插件不能拆
+                    if (color == PluginColor.Red)
+                    {
+                        ShowHint("红色插件不能拆下");
+                        return;
+                    }
+
                     st.Unequip(template, color, index);
                     ShowHint($"拆下 {equipped.Name}");
                     return;

@@ -718,26 +718,24 @@ namespace EchoPuzzle.Dungeon
 
             if (need > 0)
             {
-                // ---- 取「红·伤害」 ----
-                DungeonBuffDef redDmg = null;
                 var reds = RedDefs();
 
-                for (int i = 0; i < reds.Count; i++)
+                if (reds.Count > 0)
                 {
-                    if (reds[i] != null && reds[i].effectId == "dmg")
-                    {
-                        redDmg = reds[i];
-                        break;
-                    }
-                }
+                    // ★★ 第十五周修正：不再一律塞「红·伤害」★★
+                    //
+                    //   原来固定取 effectId == "dmg" 的那一条，结果红槽一多就变成
+                    //   "四个红·伤害"（截图里的 4/4 全是伤）。
+                    //   现在按「已装数量」轮转取 伤害 / 射速 / 蓝耗 三种，交替补齐。
+                    int start = list.Count;
 
-                if (redDmg == null && reds.Count > 0) redDmg = reds[0];
-
-                if (redDmg != null)
-                {
                     for (int i = 0; i < need; i++)
                     {
-                        var inst = new BuffInstance(redDmg, 1);
+                        DungeonBuffDef def = reds[(start + i) % reds.Count];
+
+                        if (def == null) continue;
+
+                        var inst = new BuffInstance(def, 1);
                         m_Instances.Add(inst);
                         list.Add(inst);
                     }

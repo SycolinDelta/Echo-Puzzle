@@ -22,3 +22,6 @@ MonoBehaviour:
   - prefab: {fileID: 969449437480171860, guid: a4d9e3f75b2c41a8b6e0c7d3f9514e28, type: 3}
     template: 4
     kind: 2
+  - prefab: {fileID: 969449437480171860, guid: 6d3b8f1a2c7e49b0a5d4c9e2f170836b, type: 3}
+    template: 4
+    kind: 3

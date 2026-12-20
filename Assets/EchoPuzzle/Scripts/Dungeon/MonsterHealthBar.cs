@@ -256,6 +256,9 @@ namespace EchoPuzzle.Dungeon
             // ★ 第十四周：巨像祖兰是第三个 boss 脚本，漏了它血条就不会钉在屏幕顶部
             if (m_Boss == null) m_Boss = GetComponent<DungeonBossZulan>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossZulan>();
+            // ★ 第十五周：维C机甲是第四个
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossVC>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossVC>();
 
             float now = Time.unscaledTime;
 
@@ -335,6 +338,8 @@ namespace EchoPuzzle.Dungeon
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossShaman>();
             if (m_Boss == null) m_Boss = GetComponent<DungeonBossZulan>();
             if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossZulan>();
+            if (m_Boss == null) m_Boss = GetComponent<DungeonBossVC>();
+            if (m_Boss == null) m_Boss = GetComponentInParent<DungeonBossVC>();
 
             // ★ 大怪（boss）整体放大：血条长度 / 厚度 / 离头顶的距离 / 图标
             float hs = HudScale();

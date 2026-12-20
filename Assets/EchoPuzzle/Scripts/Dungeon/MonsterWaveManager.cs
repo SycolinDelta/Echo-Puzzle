@@ -482,6 +482,14 @@ namespace EchoPuzzle.Dungeon
                     break;
                 }
 
+                case DungeonPrefabIndex.BossEntry.BossKind.VC:
+                {
+                    DungeonBossVC vc = go.GetComponent<DungeonBossVC>();
+                    if (vc == null) vc = go.AddComponent<DungeonBossVC>();
+                    vc.Setup(monster, enemy);
+                    break;
+                }
+
                 default:
                 {
                     DungeonBoss boss = go.GetComponent<DungeonBoss>();

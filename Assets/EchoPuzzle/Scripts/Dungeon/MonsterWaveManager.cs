@@ -222,7 +222,11 @@ namespace EchoPuzzle.Dungeon
 
             if (count == 0) return null;
 
-            int pick = Random.Range(0, count);
+            // ★ 第十五周：前四个 x-5 层（1-5 / 2-5 / 3-5 / 4-5）四只 boss 各不相同，
+            //   第五层起纯随机。具体顺序由 DungeonBossPlan 在开局时洗牌决定。
+            int pick = DungeonBossPlan.IndexForStage(DungeonBuffState.StageIndex, count);
+
+            pick = Mathf.Clamp(pick, 0, count - 1);
 
             return m_BossPool[pick];
         }

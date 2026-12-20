@@ -2422,8 +2422,10 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             {
                 CurrentStage = 1;      // 重新开始 = 回到第 1 层
 
-                // ★ 第十五周：新开一局，结算统计（耗时 / 击杀）清零
+                // ★ 第十五周：新开一局，结算统计（耗时 / 击杀）清零，
+                //   顺便重洗前四层 boss 的出场顺序
                 DungeonRunStats.ResetRun();
+                DungeonBossPlan.ResetRun(4);
             }
 
             // ★★ 每次重建都重新随机布局 ★★
@@ -2518,6 +2520,80 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
         // ------------------------------------------------------------------ 建图
 
         /// <summary>按 <see cref="MapMatrix"/> 生成整张地图。</summary>
+        /// <summary>
+        /// 【第十五周 第 1 项】x-5 层（第 5、10、15、20… 层）强制多一个 boss 房。
+        ///
+        /// 做法：在出生房（Y）到终点房（Z）的必经路径上，把**终点房的前一块**改成 "B"。
+        /// 这样 MonsterZone 会把那一块当成 boss 区（刷 boss 而不是普通怪物潮），
+        /// 而玩家想进终点房就必须先穿过它。
+        ///
+        /// ★ 用 BFS 在块网格上算"离出生房最近"的那个 Z 的邻居 —— 布局是一棵树，
+        ///   树里到 Z 的唯一路径上那块就是 Z 的父节点，BFS 距离最小的邻居基本等于它。
+        /// </summary>
+        private void ForceBossBlockForStage()
+        {
+            if (s_Layout == null || s_Layout.Count == 0) return;
+            if (CurrentStage <= 0) return;
+            if (CurrentStage % 5 != 0) return;      // 只处理 x-5
+
+            Vector2Int spawn = new Vector2Int(int.MinValue, int.MinValue);
+            Vector2Int exit  = new Vector2Int(int.MinValue, int.MinValue);
+
+            foreach (var kv in s_Layout)
+            {
+                if (kv.Value == "Y") spawn = kv.Key;
+                else if (kv.Value == "Z") exit = kv.Key;
+            }
+
+            if (spawn.x == int.MinValue || exit.x == int.MinValue) return;
+
+            var dist = new Dictionary<Vector2Int, int> { { spawn, 0 } };
+            var queue = new Queue<Vector2Int>();
+            queue.Enqueue(spawn);
+
+            Vector2Int[] dirs =
+            {
+                new Vector2Int(1, 0), new Vector2Int(-1, 0),
+                new Vector2Int(0, 1), new Vector2Int(0, -1),
+            };
+
+            while (queue.Count > 0)
+            {
+                Vector2Int cur = queue.Dequeue();
+
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    Vector2Int n = cur + dirs[i];
+
+                    if (!s_Layout.ContainsKey(n) || dist.ContainsKey(n)) continue;
+
+                    dist[n] = dist[cur] + 1;
+                    queue.Enqueue(n);
+                }
+            }
+
+            Vector2Int best = new Vector2Int(int.MinValue, int.MinValue);
+            int bestD = int.MaxValue;
+
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                Vector2Int n = exit + dirs[i];
+
+                if (!s_Layout.TryGetValue(n, out string letter)) continue;
+                if (letter == "Y" || letter == "Z" || letter == "B") continue;
+                if (!dist.TryGetValue(n, out int d)) continue;
+
+                if (d < bestD) { bestD = d; best = n; }
+            }
+
+            if (best.x == int.MinValue) return;
+
+            s_Layout[best] = "B";
+
+            Debug.Log($"[地牢] 第 {CurrentStage} 层（x-5）：把块 {best} 改成 boss 房，" +
+                      "它在通往终点房的必经路径上");
+        }
+
         private void BuildStage()
         {
             Vector3 playerSpawn = Vector3.zero;
@@ -2534,6 +2610,14 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
             //   MonsterZone 拿到空的 bossCells -> 进 boss 房照样刷普通怪物潮。
             //   第二局之后 s_Layout 里还留着上一局的 B，所以"只有首次会犯病"。
             BuildSlots();
+
+            // ★★ 第十五周 第 1 项：x-5 层强制多一个 boss 房 ★★
+            //
+            //   在**拿到最终布局之后、收集 bossCells 之前**，把"通往终点房的那块"
+            //   改写成 "B"。后面那圈 bossCells 收集就会把它当成 boss 区，
+            //   MonsterZone 触发时刷 boss 而不是普通怪物潮。
+            //   ★ 因为它在出生房到终点房的必经路径上，玩家必须穿过它才能进终点房。
+            ForceBossBlockForStage();
 
             // ★ 数字 3 的格子（怪物区地板），建完后交给 MonsterZone
             var monsterCells = new List<Vector2Int>();

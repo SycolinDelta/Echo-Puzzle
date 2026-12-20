@@ -417,6 +417,18 @@ namespace EchoPuzzle.Dungeon
             // 池子里的 buff 全叠满了 -> 这一层就没有强化可选
             if (m_Options.Count == 0)
             {
+                // ★★ 关键修复（第十五周 第 6 项）★★
+                //
+                //   地图生成器在换层时会 `while (m_WaitingBuff) yield return null;`
+                //   等这一层"选完 buff"。如果池子已经抽空、界面根本弹不出来，
+                //   这句通知就永远发不出去 —— 表现就是**卡在换层黑屏**。
+                //
+                //   所以：没东西可抽时，直接当成"已选完"，让地图继续建下一层。
+                m_PendingTimer = -1f;
+                NotifyMapBuffDone();
+
+                Debug.Log("[强化] 池子已抽空，本层跳过三选一，直接进入下一层");
+
                 return;
             }
 

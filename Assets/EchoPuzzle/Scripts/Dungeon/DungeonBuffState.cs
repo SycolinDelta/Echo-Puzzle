@@ -667,12 +667,14 @@ namespace EchoPuzzle.Dungeon
             if (prev < 0)
                 prev = 0;
 
-            // 没扩容 -> 什么都不做
-            if (cap <= prev)
-            {
-                m_LastRedCap[template] = cap;
-                return;
-            }
+            // ★★ 第十五周修正：不再"只在扩容时补" ★★
+            //
+            //   原来的写法是 cap <= prev 直接 return —— 但 m_LastRedCap 是**按模板**记的，
+            //   模板 B 的上限可能早就被记过一次，之后再怎么装紫插件都不会触发补红，
+            //   结果 B 会长期停在"红槽有位置、一个红插件都没有"的状态。
+            //
+            //   现在一律往下走，由 ③ 的 need 判断该不该补（界面开着时仍然不抢操作）。
+            m_LastRedCap[template] = cap;
 
             var list = m_Slots[template, (int)PluginColor.Red];
 

@@ -2584,6 +2584,34 @@ public static readonly int[,] TemplateAC = new int[ModuleSize, ModuleSize]
 
             if (spawn.x == int.MinValue || exit.x == int.MinValue) return;
 
+            // ★★ 第十五周（重做）：**额外增加**一间 boss 房，而不是替换原有房间 ★★
+            //
+            //   做法：把终点房 Z 挪到相邻的**空格**，
+            //         原 Z 的位置改成 "B"（-> TemplateBA 大 boss 房）。
+            //   结果：其它房间一个不动，只是多出一间 boss 房插在通往终点房的必经之路上。
+            //
+            //   ★ 4x4 块网格（每块 ModuleSize），越界或已被占用就跳过。
+            Vector2Int[] freeDirs =
+            {
+                new Vector2Int(1, 0), new Vector2Int(-1, 0),
+                new Vector2Int(0, 1), new Vector2Int(0, -1),
+            };
+
+            for (int i = 0; i < freeDirs.Length; i++)
+            {
+                Vector2Int vac = exit + freeDirs[i];
+
+                if (vac.x < 0 || vac.x >= 4 || vac.y < 0 || vac.y >= 4) continue;
+                if (layout.ContainsKey(vac)) continue;
+
+                layout[vac]  = "Z";
+                layout[exit] = "B";
+
+                Debug.Log($"[地牢] 第 {stage} 层（x-5）：新增 boss 房 ({exit.x},{exit.y})，终点房挪到 ({vac.x},{vac.y})");
+
+                return;
+            }
+
             var dist = new Dictionary<Vector2Int, int> { { spawn, 0 } };
             var queue = new Queue<Vector2Int>();
             queue.Enqueue(spawn);

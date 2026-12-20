@@ -63,10 +63,10 @@ namespace EchoPuzzle.Dungeon
 
             GUI.Label(rect, prefix + m_Currency.Gold, m_Style);
 
-            // ★ 第十五周：层号 x-y，显示在金币**下方**（上方会顶出屏幕）
+            // ★ 第十五周：层号 x-y，显示在金币下方，**和金币同一矩形**（右边缘对齐）
             int stage = DungeonBuffState.StageIndex;
 
-            GUI.Label(new Rect(rect.x - 60f, rect.y + rect.height + 2f, rect.width + 120f, fontSize + 10f),
+            GUI.Label(new Rect(rect.x, rect.y + rect.height + 2f, rect.width, fontSize + 10f),
                       $"第 {(stage - 1) / 5 + 1}-{(stage - 1) % 5 + 1} 层", m_Style);
 
             GUI.matrix = saved;
